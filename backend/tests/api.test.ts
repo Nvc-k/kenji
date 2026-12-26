@@ -102,11 +102,16 @@ class MockD1PreparedStatement {
 
 function createMockD1(): D1Database {
   const db = new DatabaseSync(':memory:');
-  const migrationSql = readFileSync(
+  const migration1Sql = readFileSync(
     resolve(process.cwd(), 'migrations/0001_init.sql'),
     'utf-8'
   );
-  db.exec(migrationSql);
+  const migration2Sql = readFileSync(
+    resolve(process.cwd(), 'migrations/0002_errors.sql'),
+    'utf-8'
+  );
+  db.exec(migration1Sql);
+  db.exec(migration2Sql);
 
   const mock = {
     prepare(query: string): D1PreparedStatement {
@@ -384,7 +389,7 @@ describe('K.E.N.J.I. Worker API', () => {
       env
     );
     expect(pull2.status).toBe(200);
-    expect(await pull2.json()).toEqual({ cursor: 2, logs: [] });
+    expect(await pull2.json()).toEqual({ cursor: 2, logs: [], error_entries: [] });
   });
 
   it('exports empty and populated NDJSON matching app.md', async () => {
@@ -497,6 +502,7 @@ describe('K.E.N.J.I. Worker API', () => {
     expect(parsed.extras).toEqual([
       { id: 'e-live', pillar: 'lang', label: 'Listening', min: 15, lang: 'ko' },
     ]);
+    expect(parsed.mistakes).toEqual([]);
     expect(parsed.summary).toEqual({
       lang_total_min: 39,
       anki_total_min: 24,
@@ -657,5 +663,222 @@ describe('K.E.N.J.I. Worker API', () => {
       );
       expect(res.status).toBe(400);
     }
+  });
+
+  it('pushes, pulls, soft-deletes, and exports error_entries (mistakes and app errors)', async () => {
+    const pushV1 = {
+      mutations: [
+        {
+          mutation_id: 'mut-err-1',
+          date: '2026-12-26',
+          version: 1,
+          day_type: 'weekday',
+          schedule_tier: 'tier_2_open',
+          day_mode: 'normal',
+          active_lang: 'ko',
+          energy: 4,
+          note: 'Logged mistakes and app error',
+          items: [],
+          extras: [],
+          error_entries: [
+            {
+              id: 'err-mistake-1',
+              date: '2026-12-26',
+              kind: 'mistake',
+              category: 'cbse_math',
+              title: 'Sign flip in integration by parts',
+              detail: 'Forgot minus sign on second term',
+              fix_note: 'Write u, dv, du, v table before substituting',
+              is_deleted: false,
+              created_at: '2026-12-26T08:30:00Z',
+            },
+            {
+              id: 'err-mistake-2',
+              date: '2026-12-26',
+              kind: 'mistake',
+              category: 'ko_vocab',
+              title: 'Confused 보내다 vs 받다',
+              detail: 'Used send instead of receive',
+              fix_note: 'Added context sentence to Anki',
+              is_deleted: false,
+              created_at: '2026-12-26T09:00:00Z',
+            },
+            {
+              id: 'err-app-1',
+              date: '2026-12-26',
+              kind: 'app_error',
+              category: 'sync',
+              title: 'Timeout on background sync',
+              detail: 'SocketTimeoutException after 10s',
+              fix_note: 'Retried on next foreground',
+              is_deleted: false,
+              created_at: '2026-12-26T09:15:00Z',
+            },
+          ],
+        },
+      ],
+    };
+
+    const res1 = await app.request(
+      '/v1/sync/push',
+      { method: 'POST', headers: authHeaders(), body: JSON.stringify(pushV1) },
+      env
+    );
+    expect(res1.status).toBe(200);
+    expect(await res1.json()).toEqual({
+      results: [
+        {
+          mutation_id: 'mut-err-1',
+          date: '2026-12-26',
+          status: 'applied',
+          sync_seq: 1,
+          version: 1,
+        },
+      ],
+    });
+
+    // Pull from cursor=0 returns all 3 error_entries with sync_seq=1
+    const pull1 = await app.request(
+      '/v1/sync/pull?cursor=0',
+      { method: 'GET', headers: { Authorization: `Bearer ${API_KEY}` } },
+      env
+    );
+    expect(pull1.status).toBe(200);
+    const pull1Json = (await pull1.json()) as {
+      cursor: number;
+      logs: unknown[];
+      error_entries: Array<{
+        id: string;
+        date: string;
+        kind: string;
+        category: string;
+        title: string;
+        detail: string;
+        fix_note: string;
+        sync_seq: number;
+        is_deleted: boolean;
+        created_at: string;
+      }>;
+    };
+    expect(pull1Json.cursor).toBe(1);
+    expect(pull1Json.error_entries).toEqual([
+      {
+        id: 'err-app-1',
+        date: '2026-12-26',
+        kind: 'app_error',
+        category: 'sync',
+        title: 'Timeout on background sync',
+        detail: 'SocketTimeoutException after 10s',
+        fix_note: 'Retried on next foreground',
+        sync_seq: 1,
+        is_deleted: false,
+        created_at: '2026-12-26T09:15:00Z',
+      },
+      {
+        id: 'err-mistake-1',
+        date: '2026-12-26',
+        kind: 'mistake',
+        category: 'cbse_math',
+        title: 'Sign flip in integration by parts',
+        detail: 'Forgot minus sign on second term',
+        fix_note: 'Write u, dv, du, v table before substituting',
+        sync_seq: 1,
+        is_deleted: false,
+        created_at: '2026-12-26T08:30:00Z',
+      },
+      {
+        id: 'err-mistake-2',
+        date: '2026-12-26',
+        kind: 'mistake',
+        category: 'ko_vocab',
+        title: 'Confused 보내다 vs 받다',
+        detail: 'Used send instead of receive',
+        fix_note: 'Added context sentence to Anki',
+        sync_seq: 1,
+        is_deleted: false,
+        created_at: '2026-12-26T09:00:00Z',
+      },
+    ]);
+
+    // Soft-delete err-mistake-2 in version 2
+    const pushV2 = {
+      mutations: [
+        {
+          ...pushV1.mutations[0],
+          mutation_id: 'mut-err-2',
+          version: 2,
+          error_entries: [
+            {
+              id: 'err-mistake-2',
+              date: '2026-12-26',
+              kind: 'mistake',
+              category: 'ko_vocab',
+              title: 'Confused 보내다 vs 받다',
+              detail: 'Used send instead of receive',
+              fix_note: 'Added context sentence to Anki',
+              is_deleted: true,
+              created_at: '2026-12-26T09:00:00Z',
+            },
+          ],
+        },
+      ],
+    };
+
+    const res2 = await app.request(
+      '/v1/sync/push',
+      { method: 'POST', headers: authHeaders(), body: JSON.stringify(pushV2) },
+      env
+    );
+    expect(res2.status).toBe(200);
+    expect(await res2.json()).toEqual({
+      results: [
+        {
+          mutation_id: 'mut-err-2',
+          date: '2026-12-26',
+          status: 'applied',
+          sync_seq: 2,
+          version: 2,
+        },
+      ],
+    });
+
+    // Pull from cursor=1 returns only the updated tombstone with sync_seq=2
+    const pull2 = await app.request(
+      '/v1/sync/pull?cursor=1',
+      { method: 'GET', headers: { Authorization: `Bearer ${API_KEY}` } },
+      env
+    );
+    expect(pull2.status).toBe(200);
+    const pull2Json = (await pull2.json()) as {
+      cursor: number;
+      error_entries: Array<{ id: string; sync_seq: number; is_deleted: boolean }>;
+    };
+    expect(pull2Json.cursor).toBe(2);
+    expect(pull2Json.error_entries).toHaveLength(1);
+    expect(pull2Json.error_entries[0]).toMatchObject({
+      id: 'err-mistake-2',
+      sync_seq: 2,
+      is_deleted: true,
+    });
+
+    // Export JSONL includes only non-deleted kind='mistake' entries in mistakes array
+    const exportRes = await app.request(
+      '/v1/export.jsonl',
+      { method: 'GET', headers: { Authorization: `Bearer ${API_KEY}` } },
+      env
+    );
+    expect(exportRes.status).toBe(200);
+    const exportLines = (await exportRes.text()).trim().split('\n');
+    expect(exportLines).toHaveLength(1);
+    const exported = JSON.parse(exportLines[0]);
+    expect(exported.mistakes).toEqual([
+      {
+        id: 'err-mistake-1',
+        category: 'cbse_math',
+        title: 'Sign flip in integration by parts',
+        detail: 'Forgot minus sign on second term',
+        fix_note: 'Write u, dv, du, v table before substituting',
+      },
+    ]);
   });
 });

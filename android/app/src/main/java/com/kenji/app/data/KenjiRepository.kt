@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.kenji.app.BuildConfig
 import com.kenji.app.data.local.AppSettings
+import com.kenji.app.data.local.ErrorEntryEntity
 import com.kenji.app.data.local.KenjiDatabase
 import com.kenji.app.data.local.PendingMutationEntity
 import com.kenji.app.data.local.SettingsDataStore
@@ -16,11 +17,13 @@ import com.kenji.app.data.remote.SyncPushRequest
 import com.kenji.app.domain.ActiveLang
 import com.kenji.app.domain.DailyLog
 import com.kenji.app.domain.DayMode
+import com.kenji.app.domain.ErrorEntry
 import com.kenji.app.domain.RollupEngine
 import com.kenji.app.domain.SchedulePresets
 import com.kenji.app.domain.ScheduleTier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -43,7 +46,19 @@ class KenjiRepository(private val context: Context) {
         list.map { it.toDomain() }
     }
 
-    val pendingCountFlow: Flow<Int> = dao.observePendingCount()
+    val studyMistakesFlow: Flow<List<ErrorEntry>> = dao.observeStudyMistakes().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val appErrorsFlow: Flow<List<ErrorEntry>> = dao.observeAppErrors().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val pendingCountFlow: Flow<Int> = combine(
+        dao.observePendingCount(),
+        dao.observePendingErrorCount(),
+    ) { logsPending, errorsPending -> logsPending + errorsPending }
+
     val settingsFlow: Flow<AppSettings> = settingsStore.settingsFlow
 
     suspend fun getOrCreateTodayLog(dateKey: String, settings: AppSettings): DailyLog = withContext(Dispatchers.IO) {
@@ -104,24 +119,86 @@ class KenjiRepository(private val context: Context) {
         )
     }
 
+    suspend fun addStudyMistake(
+        category: String,
+        title: String,
+        detail: String,
+        fixRule: String,
+    ) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val entity = ErrorEntryEntity(
+            id = UUID.randomUUID().toString(),
+            kind = "study_mistake",
+            category = category,
+            title = title.trim(),
+            detail = detail.trim(),
+            fixRule = fixRule.trim(),
+            createdAt = now,
+            updatedAt = now,
+            isDeleted = false,
+            pendingSync = true,
+        )
+        dao.upsertErrorEntry(entity)
+    }
+
+    suspend fun deleteStudyMistake(id: String) = withContext(Dispatchers.IO) {
+        dao.softDeleteStudyMistake(id = id, updatedAt = System.currentTimeMillis())
+    }
+
+    suspend fun clearAppErrors() = withContext(Dispatchers.IO) {
+        dao.clearAppErrors()
+    }
+
+    suspend fun logAppError(
+        category: String,
+        title: String,
+        detail: String,
+    ) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        dao.upsertErrorEntry(
+            ErrorEntryEntity(
+                id = UUID.randomUUID().toString(),
+                kind = "app_error",
+                category = category,
+                title = title,
+                detail = detail,
+                fixRule = "",
+                createdAt = now,
+                updatedAt = now,
+                isDeleted = false,
+                pendingSync = false,
+            ),
+        )
+    }
+
     suspend fun syncNow(): SyncResult = withContext(Dispatchers.IO) {
         val settings = settingsStore.settingsFlow.first()
         if (settings.apiUrl.isBlank() || settings.apiKey.isBlank()) {
-            return@withContext SyncResult.Error("Set API URL & Bearer Key in Settings first")
+            val msg = "API URL or Bearer Key not configured"
+            logAppError("SYNC", "Sync skipped", msg)
+            return@withContext SyncResult.Error(msg)
         }
 
         val pending = dao.getPendingMutations()
+        val pendingErrors = dao.getPendingErrorEntries()
         var pushedCount = 0
         var conflictCount = 0
 
-        if (pending.isNotEmpty()) {
+        if (pending.isNotEmpty() || pendingErrors.isNotEmpty()) {
             val dtos = pending.mapNotNull { entity ->
                 runCatching { apiClient.json.decodeFromString<SyncMutationDto>(entity.payloadJson) }.getOrNull()
             }
-            if (dtos.isNotEmpty()) {
-                val pushRes = apiClient.push(settings.apiUrl, settings.apiKey, SyncPushRequest(dtos))
-                val body = pushRes.getOrElse {
-                    return@withContext SyncResult.Error(it.message ?: "Push failed")
+            val errorDtos = pendingErrors.map { it.toDomain() }
+            if (dtos.isNotEmpty() || errorDtos.isNotEmpty()) {
+                val pushRes = apiClient.push(
+                    apiUrl = settings.apiUrl,
+                    apiKey = settings.apiKey,
+                    request = SyncPushRequest(mutations = dtos, errorEntries = errorDtos),
+                )
+                val body = pushRes.getOrElse { err ->
+                    val msg = err.message ?: "Push failed"
+                    logAppError("SYNC", "Sync push failed", msg)
+                    return@withContext SyncResult.Error(msg)
                 }
                 val ackedIds = body.results
                     .filter { it.status == "applied" || it.status == "duplicate" }
@@ -130,18 +207,23 @@ class KenjiRepository(private val context: Context) {
                     .filter { it.status == "conflict" }
                     .map { it.mutationId }
                 conflictCount = conflictIds.size
-                // Delete applied/duplicate; also drop conflicted outbox items after pulling server copy
                 val toDelete = ackedIds + conflictIds
                 if (toDelete.isNotEmpty()) {
                     dao.deletePendingMutations(toDelete)
                     pushedCount = ackedIds.size
                 }
+                if (pendingErrors.isNotEmpty()) {
+                    dao.markErrorEntriesSynced(pendingErrors.map { it.id })
+                    pushedCount += pendingErrors.size
+                }
             }
         }
 
         val pullRes = apiClient.pull(settings.apiUrl, settings.apiKey, settings.syncCursor)
-        val pullBody = pullRes.getOrElse {
-            return@withContext SyncResult.Error(it.message ?: "Pull failed")
+        val pullBody = pullRes.getOrElse { err ->
+            val msg = err.message ?: "Pull failed"
+            logAppError("SYNC", "Sync pull failed", msg)
+            return@withContext SyncResult.Error(msg)
         }
 
         for (remote in pullBody.logs) {
@@ -165,19 +247,32 @@ class KenjiRepository(private val context: Context) {
             )
         }
 
+        if (pullBody.errorEntries.isNotEmpty()) {
+            dao.upsertErrorEntries(pullBody.errorEntries.map { it.toEntity(pendingSync = false) })
+        }
+
         if (pullBody.cursor > settings.syncCursor) {
             settingsStore.updateSettings(syncCursor = pullBody.cursor)
         }
 
-        SyncResult.Success(pushed = pushedCount, pulled = pullBody.logs.size, conflicts = conflictCount)
+        SyncResult.Success(
+            pushed = pushedCount,
+            pulled = pullBody.logs.size + pullBody.errorEntries.size,
+            conflicts = conflictCount,
+        )
     }
 
     suspend fun exportJsonlToUri(): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
             val logs = dao.getAllLogsOnce().map { it.toDomain() }
+            val mistakes = dao.getActiveStudyMistakesOnce().map { it.toDomain() }
+            val lines = buildList {
+                logs.forEach { add(RollupEngine.toJsonlLine(it)) }
+                mistakes.forEach { add(RollupEngine.errorToJsonlLine(it)) }
+            }
             val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
             val file = File(exportsDir, "life_log.jsonl")
-            file.writeText(logs.joinToString("\n") { RollupEngine.toJsonlLine(it) })
+            file.writeText(lines.joinToString("\n"))
             FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
         }
     }

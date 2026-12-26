@@ -37,6 +37,7 @@ import com.kenji.app.BuildConfig
 import com.kenji.app.data.local.AppSettings
 import com.kenji.app.domain.ActiveLang
 import com.kenji.app.domain.ScheduleTier
+import com.kenji.app.domain.StudyPhase
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,6 +48,7 @@ fun SettingsSheet(
         apiKey: String,
         tier: ScheduleTier,
         activeLang: ActiveLang,
+        studyPhase: StudyPhase,
         koBaseline: Double,
         jaBaseline: Double,
     ) -> Unit,
@@ -222,6 +224,7 @@ fun SettingsSheet(
                         apiKey,
                         tier,
                         activeLang,
+                        settings.studyPhase,
                         koBaseline.toDoubleOrNull() ?: 0.0,
                         jaBaseline.toDoubleOrNull() ?: 0.0,
                     )

@@ -11,8 +11,9 @@ import androidx.room.RoomDatabase
         LogItemEntity::class,
         ExtraEntity::class,
         PendingMutationEntity::class,
+        ErrorEntryEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class KenjiDatabase : RoomDatabase() {
@@ -28,7 +29,10 @@ abstract class KenjiDatabase : RoomDatabase() {
                     context.applicationContext,
                     KenjiDatabase::class.java,
                     "kenji.db",
-                ).build().also { INSTANCE = it }
+                )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

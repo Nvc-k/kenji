@@ -11,6 +11,7 @@ import com.kenji.app.domain.CbseSubject
 import com.kenji.app.domain.DailyLog
 import com.kenji.app.domain.DayMode
 import com.kenji.app.domain.DayType
+import com.kenji.app.domain.ErrorEntry
 import com.kenji.app.domain.ExtraEntry
 import com.kenji.app.domain.ItemStatus
 import com.kenji.app.domain.LangCode
@@ -90,6 +91,20 @@ data class PendingMutationEntity(
     val date: String,
     val payloadJson: String,
     val createdAt: Long,
+)
+
+@Entity(tableName = "error_entries")
+data class ErrorEntryEntity(
+    @PrimaryKey val id: String,
+    val kind: String,
+    val category: String,
+    val title: String,
+    val detail: String,
+    val fixRule: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val isDeleted: Boolean = false,
+    val pendingSync: Boolean = false,
 )
 
 data class DailyLogWithDetails(
@@ -175,6 +190,31 @@ fun ExtraEntry.toEntity(date: String): ExtraEntity = ExtraEntity(
     min = min,
     lang = lang?.name,
     isDeleted = isDeleted,
+)
+
+fun ErrorEntryEntity.toDomain(): ErrorEntry = ErrorEntry(
+    id = id,
+    kind = kind,
+    category = category,
+    title = title,
+    detail = detail,
+    fixRule = fixRule,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted,
+)
+
+fun ErrorEntry.toEntity(pendingSync: Boolean = false): ErrorEntryEntity = ErrorEntryEntity(
+    id = id,
+    kind = kind,
+    category = category,
+    title = title,
+    detail = detail,
+    fixRule = fixRule,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted,
+    pendingSync = pendingSync,
 )
 
 private inline fun <T> enumValueOr(fallback: T, block: () -> T): T =

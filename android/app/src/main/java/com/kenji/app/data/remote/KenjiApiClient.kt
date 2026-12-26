@@ -3,6 +3,7 @@ package com.kenji.app.data.remote
 import com.kenji.app.domain.ActiveLang
 import com.kenji.app.domain.DayMode
 import com.kenji.app.domain.DayType
+import com.kenji.app.domain.ErrorEntry
 import com.kenji.app.domain.ExtraEntry
 import com.kenji.app.domain.LogItem
 import com.kenji.app.domain.ScheduleTier
@@ -44,6 +45,7 @@ data class SyncMutationDto(
 @Serializable
 data class SyncPushRequest(
     @SerialName("mutations") val mutations: List<SyncMutationDto>,
+    @SerialName("error_entries") val errorEntries: List<ErrorEntry> = emptyList(),
 )
 
 @Serializable
@@ -79,6 +81,7 @@ data class SyncPullLogDto(
 data class SyncPullResponse(
     @SerialName("cursor") val cursor: Long,
     @SerialName("logs") val logs: List<SyncPullLogDto>,
+    @SerialName("error_entries") val errorEntries: List<ErrorEntry> = emptyList(),
 )
 
 class KenjiApiClient {

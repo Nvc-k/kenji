@@ -57,4 +57,34 @@ interface KenjiDao {
 
     @Query("DELETE FROM pending_mutations WHERE mutationId IN (:ids)")
     suspend fun deletePendingMutations(ids: List<String>)
+
+    @Query("SELECT * FROM error_entries WHERE kind = 'study_mistake' AND isDeleted = 0 ORDER BY createdAt DESC")
+    fun observeStudyMistakes(): Flow<List<ErrorEntryEntity>>
+
+    @Query("SELECT * FROM error_entries WHERE kind = 'app_error' AND isDeleted = 0 ORDER BY createdAt DESC")
+    fun observeAppErrors(): Flow<List<ErrorEntryEntity>>
+
+    @Query("SELECT * FROM error_entries WHERE kind = 'study_mistake' AND isDeleted = 0 ORDER BY createdAt ASC")
+    suspend fun getActiveStudyMistakesOnce(): List<ErrorEntryEntity>
+
+    @Query("SELECT * FROM error_entries WHERE kind = 'study_mistake' AND pendingSync = 1 ORDER BY updatedAt ASC")
+    suspend fun getPendingErrorEntries(): List<ErrorEntryEntity>
+
+    @Query("SELECT COUNT(*) FROM error_entries WHERE kind = 'study_mistake' AND pendingSync = 1")
+    fun observePendingErrorCount(): Flow<Int>
+
+    @Upsert
+    suspend fun upsertErrorEntry(entry: ErrorEntryEntity)
+
+    @Upsert
+    suspend fun upsertErrorEntries(entries: List<ErrorEntryEntity>)
+
+    @Query("UPDATE error_entries SET pendingSync = 0 WHERE id IN (:ids)")
+    suspend fun markErrorEntriesSynced(ids: List<String>)
+
+    @Query("UPDATE error_entries SET isDeleted = 1, updatedAt = :updatedAt, pendingSync = 1 WHERE id = :id")
+    suspend fun softDeleteStudyMistake(id: String, updatedAt: Long)
+
+    @Query("DELETE FROM error_entries WHERE kind = 'app_error'")
+    suspend fun clearAppErrors()
 }

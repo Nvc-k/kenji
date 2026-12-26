@@ -244,12 +244,22 @@ fun PillarCard(
 
             // CBSE subject + problems
             if (item.pillar == Pillar.CBSE) {
+                Text(
+                    text = "Priority: Math-first (P1) · Chem (P2)",
+                    style = MaterialTheme.typography.labelSmall.copy(color = KenjiColors.Secondary),
+                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     CbseSubject.entries.forEach { subj ->
                         val selected = item.subject == subj
+                        val isPriority = subj == CbseSubject.MATH || subj == CbseSubject.CHEM
+                        val chipLabel = when (subj) {
+                            CbseSubject.MATH -> "math ★"
+                            CbseSubject.CHEM -> "chem ★"
+                            else -> subj.name.lowercase()
+                        }
                         Surface(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -257,7 +267,10 @@ fun PillarCard(
                             },
                             color = if (selected) KenjiColors.Primary else KenjiColors.Pressed,
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, KenjiColors.Border),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isPriority && !selected) KenjiColors.Secondary.copy(alpha = 0.5f) else KenjiColors.Border,
+                            ),
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Row(
@@ -265,9 +278,10 @@ fun PillarCard(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = subj.name.lowercase(),
+                                    text = chipLabel,
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        color = if (selected) KenjiColors.Canvas else KenjiColors.Secondary,
+                                        color = if (selected) KenjiColors.Canvas else if (isPriority) KenjiColors.Primary else KenjiColors.Secondary,
+                                        fontWeight = if (isPriority || selected) FontWeight.SemiBold else FontWeight.Medium,
                                     ),
                                 )
                             }

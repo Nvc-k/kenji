@@ -29,6 +29,18 @@ export interface SyncExtraInput {
   is_deleted: boolean | number;
 }
 
+export interface SyncErrorEntryInput {
+  id: string;
+  date: string;
+  kind: string;
+  category: string;
+  title: string;
+  detail?: string;
+  fix_note?: string;
+  is_deleted: boolean | number;
+  created_at: string;
+}
+
 export interface SyncMutationInput {
   mutation_id: string;
   date: string;
@@ -41,6 +53,7 @@ export interface SyncMutationInput {
   note: string | null;
   items: SyncLogItemInput[];
   extras: SyncExtraInput[];
+  error_entries?: SyncErrorEntryInput[];
 }
 
 interface DailyLogRow {
@@ -81,6 +94,19 @@ interface ExtraRow {
   min: number;
   lang: string | null;
   is_deleted: number;
+}
+
+interface ErrorEntryRow {
+  id: string;
+  date: string;
+  kind: string;
+  category: string;
+  title: string;
+  detail: string;
+  fix_note: string;
+  sync_seq: number;
+  is_deleted: number;
+  created_at: string;
 }
 
 interface DailySummaryRow {
@@ -171,6 +197,31 @@ function formatExtraForExport(row: ExtraRow) {
     label: row.label,
     min: row.min,
     ...(row.lang != null ? { lang: row.lang } : {}),
+  };
+}
+
+function formatErrorEntryForPull(row: ErrorEntryRow) {
+  return {
+    id: row.id,
+    date: row.date,
+    kind: row.kind,
+    category: row.category,
+    title: row.title,
+    detail: row.detail,
+    fix_note: row.fix_note,
+    sync_seq: row.sync_seq,
+    is_deleted: Boolean(row.is_deleted),
+    created_at: row.created_at,
+  };
+}
+
+function formatMistakeForExport(row: ErrorEntryRow) {
+  return {
+    id: row.id,
+    category: row.category,
+    title: row.title,
+    detail: row.detail,
+    fix_note: row.fix_note,
   };
 }
 
@@ -391,6 +442,43 @@ app.post('/v1/sync/push', async (c) => {
       );
     }
 
+    for (const entry of m.error_entries ?? []) {
+      const isDeletedVal = entry.is_deleted ? 1 : 0;
+      statements.push(
+        c.env.DB.prepare(
+          `INSERT INTO error_entries (
+            id, date, kind, category, title, detail, fix_note, sync_seq, is_deleted, created_at
+          )
+          SELECT ?, ?, ?, ?, ?, ?, ?, (SELECT last_seq FROM sync_state WHERE id = 1), ?, ?
+          WHERE NOT EXISTS (SELECT 1 FROM sync_mutations WHERE mutation_id = ?)
+            AND COALESCE((SELECT version FROM daily_logs WHERE date = ?), -1) = ?
+          ON CONFLICT(id) DO UPDATE SET
+            date = excluded.date,
+            kind = excluded.kind,
+            category = excluded.category,
+            title = excluded.title,
+            detail = excluded.detail,
+            fix_note = excluded.fix_note,
+            sync_seq = excluded.sync_seq,
+            is_deleted = excluded.is_deleted,
+            created_at = excluded.created_at`
+        ).bind(
+          entry.id,
+          entry.date ?? m.date,
+          entry.kind,
+          entry.category,
+          entry.title,
+          entry.detail ?? '',
+          entry.fix_note ?? '',
+          isDeletedVal,
+          entry.created_at ?? nowIso,
+          m.mutation_id,
+          m.date,
+          m.version
+        )
+      );
+    }
+
     statements.push(
       c.env.DB.prepare(
         `INSERT OR IGNORE INTO sync_mutations (mutation_id, date, applied_at)
@@ -447,15 +535,30 @@ app.get('/v1/sync/pull', async (c) => {
     return c.json({ error: 'Invalid cursor' }, 400);
   }
 
-  const logsRes = await c.env.DB.prepare(
-    'SELECT * FROM daily_logs WHERE sync_seq > ? ORDER BY sync_seq ASC'
-  )
-    .bind(cursor)
-    .all<DailyLogRow>();
+  const [logsRes, errorEntriesRes] = await Promise.all([
+    c.env.DB.prepare(
+      'SELECT * FROM daily_logs WHERE sync_seq > ? ORDER BY sync_seq ASC'
+    )
+      .bind(cursor)
+      .all<DailyLogRow>(),
+    c.env.DB.prepare(
+      'SELECT * FROM error_entries WHERE sync_seq > ? ORDER BY sync_seq ASC, id ASC'
+    )
+      .bind(cursor)
+      .all<ErrorEntryRow>(),
+  ]);
 
   const logRows = logsRes.results ?? [];
+  const errorEntryRows = errorEntriesRes.results ?? [];
+
+  let maxSeq = cursor;
+  const error_entries = errorEntryRows.map((row) => {
+    if (row.sync_seq > maxSeq) maxSeq = row.sync_seq;
+    return formatErrorEntryForPull(row);
+  });
+
   if (logRows.length === 0) {
-    return c.json({ cursor, logs: [] }, 200);
+    return c.json({ cursor: maxSeq, logs: [], error_entries }, 200);
   }
 
   const itemsRes = await c.env.DB.prepare(
@@ -484,7 +587,6 @@ app.get('/v1/sync/pull', async (c) => {
     extrasByDate.set(row.date, list);
   }
 
-  let maxSeq = cursor;
   const logs = logRows.map((row) => {
     if (row.sync_seq > maxSeq) maxSeq = row.sync_seq;
     return {
@@ -502,15 +604,18 @@ app.get('/v1/sync/pull', async (c) => {
     };
   });
 
-  return c.json({ cursor: maxSeq, logs }, 200);
+  return c.json({ cursor: maxSeq, logs, error_entries }, 200);
 });
 
 app.get('/v1/export.jsonl', async (c) => {
-  const [logsRes, summaryRes, itemsRes, extrasRes] = await Promise.all([
+  const [logsRes, summaryRes, itemsRes, extrasRes, mistakesRes] = await Promise.all([
     c.env.DB.prepare('SELECT * FROM daily_logs ORDER BY date ASC').all<DailyLogRow>(),
     c.env.DB.prepare('SELECT * FROM daily_summary_v ORDER BY date ASC').all<DailySummaryRow>(),
     c.env.DB.prepare('SELECT * FROM log_items ORDER BY date ASC, item_key ASC').all<LogItemRow>(),
     c.env.DB.prepare('SELECT * FROM extras WHERE is_deleted = 0 ORDER BY date ASC, id ASC').all<ExtraRow>(),
+    c.env.DB.prepare(
+      "SELECT * FROM error_entries WHERE kind = 'mistake' AND is_deleted = 0 ORDER BY date ASC, created_at ASC, id ASC"
+    ).all<ErrorEntryRow>(),
   ]);
 
   const summaryByDate = new Map<string, DailySummaryRow>();
@@ -532,6 +637,13 @@ app.get('/v1/export.jsonl', async (c) => {
     extrasByDate.set(row.date, list);
   }
 
+  const mistakesByDate = new Map<string, ReturnType<typeof formatMistakeForExport>[]>();
+  for (const row of mistakesRes.results ?? []) {
+    const list = mistakesByDate.get(row.date) ?? [];
+    list.push(formatMistakeForExport(row));
+    mistakesByDate.set(row.date, list);
+  }
+
   const lines = (logsRes.results ?? []).map((log) => {
     const s = summaryByDate.get(log.date);
     return JSON.stringify({
@@ -543,6 +655,7 @@ app.get('/v1/export.jsonl', async (c) => {
       energy: log.energy,
       items: itemsByDate.get(log.date) ?? [],
       extras: extrasByDate.get(log.date) ?? [],
+      mistakes: mistakesByDate.get(log.date) ?? [],
       summary: {
         lang_total_min: s?.lang_total_min ?? 0,
         anki_total_min: s?.anki_total_min ?? 0,
@@ -608,7 +721,7 @@ app.post('/v1/mcp', async (c) => {
           {
             name: 'query_kenji_sql',
             description:
-              'Execute a read-only SELECT SQL query against K.E.N.J.I. D1 SQLite database (tables: daily_logs, log_items, extras, daily_summary_v).',
+              'Execute a read-only SELECT SQL query against K.E.N.J.I. D1 SQLite database (tables: daily_logs, log_items, extras, error_entries, daily_summary_v).',
             inputSchema: {
               type: 'object',
               properties: {

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,7 +35,6 @@ import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Flame
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
-import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.TriangleAlert
 import com.kenji.app.domain.ActiveLang
@@ -54,7 +52,6 @@ fun TopStatusStrip(
     isSyncing: Boolean,
     onSyncClick: () -> Unit,
     onExportClick: () -> Unit,
-    onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -164,21 +161,6 @@ fun TopStatusStrip(
                         Icon(
                             imageVector = Lucide.Share2,
                             contentDescription = "Export JSONL",
-                            tint = KenjiColors.Secondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSettingsClick()
-                        },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Lucide.Settings,
-                            contentDescription = "Settings",
                             tint = KenjiColors.Secondary,
                             modifier = Modifier.size(18.dp),
                         )

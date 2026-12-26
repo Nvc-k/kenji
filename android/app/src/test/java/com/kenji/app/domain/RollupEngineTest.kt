@@ -130,4 +130,61 @@ class RollupEngineTest {
         assertTrue(line.contains("\"anki_over_22m\":false"))
         assertTrue(line.contains("\"note\":\"Clean day\""))
     }
+
+    @Test
+    fun `shouldShowComebackBanner triggers after 3 consecutive absent days`() {
+        fun doneLog(date: String) = DailyLog(
+            date = date,
+            dayType = SchedulePresets.getDayType(date),
+            scheduleTier = ScheduleTier.TIER_2_OPEN,
+            dayMode = DayMode.NORMAL,
+            activeLang = ActiveLang.KO,
+            items = listOf(LogItem("lang_morning_anki", Pillar.LANG, ItemStatus.DONE, 12, 12)),
+        )
+
+        val logs = mapOf(
+            "2026-12-20" to doneLog("2026-12-20"),
+            // 2026-12-21, 22, 23 absent (3 days)
+        )
+        assertTrue(RollupEngine.shouldShowComebackBanner(logs, "2026-12-24"))
+        assertFalse(RollupEngine.shouldShowComebackBanner(logs, "2026-12-22"))
+    }
+
+    @Test
+    fun `computeAnalytics aggregates 7d 30d pillars, cbse problems, anki avg, and skip reasons`() {
+        val log1 = DailyLog(
+            date = "2026-12-26",
+            dayType = DayType.WEEKEND,
+            scheduleTier = ScheduleTier.TIER_2_OPEN,
+            dayMode = DayMode.NORMAL,
+            activeLang = ActiveLang.KO,
+            items = listOf(
+                LogItem("lang_morning_anki", Pillar.LANG, ItemStatus.DONE, 12, actualMin = 12, lang = LangCode.KO),
+                LogItem("cbse_study", Pillar.CBSE, ItemStatus.DONE, 80, actualMin = 80, subject = CbseSubject.MATH, problems = 15),
+                LogItem("tech_block", Pillar.TECH, ItemStatus.MISSED, 60, actualMin = 0, skipReason = SkipReason.TIRED),
+            ),
+        )
+        val log2 = DailyLog(
+            date = "2026-12-25",
+            dayType = DayType.WEEKDAY,
+            scheduleTier = ScheduleTier.TIER_2_OPEN,
+            dayMode = DayMode.CRUNCH,
+            activeLang = ActiveLang.KO,
+            items = listOf(
+                LogItem("lang_morning_anki", Pillar.LANG, ItemStatus.DONE, 12, actualMin = 14, lang = LangCode.KO),
+                LogItem("cbse_study", Pillar.CBSE, ItemStatus.PARTIAL, 80, actualMin = 40, subject = CbseSubject.CHEM, problems = 7, skipReason = SkipReason.TIRED),
+            ),
+        )
+
+        val snap = RollupEngine.computeAnalytics(listOf(log1, log2), "2026-12-26", 0.0, 0.0)
+        assertEquals(2, snap.streak)
+        assertEquals(26, snap.lang7dMin)
+        assertEquals(120, snap.cbse7dMin)
+        assertEquals(22, snap.totalCbseProblems)
+        assertEquals(15, snap.cbseProblemsBySubject[CbseSubject.MATH])
+        assertEquals(7, snap.cbseProblemsBySubject[CbseSubject.CHEM])
+        assertEquals(13.0, snap.ankiDailyAvgMin, 0.001)
+        assertEquals(SkipReason.TIRED, snap.topSkipReasons.first().reason)
+        assertEquals(2, snap.topSkipReasons.first().count)
+    }
 }

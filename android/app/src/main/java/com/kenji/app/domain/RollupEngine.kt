@@ -173,4 +173,150 @@ object RollupEngine {
         )
         return json.encodeToString(record)
     }
+
+    @Serializable
+    private data class JsonlErrorRecord(
+        val type: String = "error_entry",
+        val id: String,
+        val kind: String,
+        val category: String,
+        val title: String,
+        val detail: String,
+        @SerialName("fix_rule") val fixRule: String,
+        @SerialName("created_at") val createdAt: Long,
+    )
+
+    fun errorToJsonlLine(entry: ErrorEntry): String {
+        return json.encodeToString(
+            JsonlErrorRecord(
+                id = entry.id,
+                kind = entry.kind,
+                category = entry.category,
+                title = entry.title,
+                detail = entry.detail,
+                fixRule = entry.fixRule,
+                createdAt = entry.createdAt,
+            ),
+        )
+    }
+
+    fun shouldShowComebackBanner(logsByDate: Map<String, DailyLog>, targetDateKey: String): Boolean {
+        if (logsByDate.isEmpty()) return false
+        val targetDate = runCatching { LocalDate.parse(targetDateKey) }.getOrNull() ?: return false
+        val earliestLoggedDate = logsByDate.keys.mapNotNull {
+            runCatching { LocalDate.parse(it) }.getOrNull()
+        }.minOrNull() ?: return false
+
+        // Only trigger if there's history before this gap (so brand new users don't see it on Day 1)
+        if (!earliestLoggedDate.isBefore(targetDate.minusDays(2))) return false
+
+        fun isAbsentOrMissed(date: LocalDate): Boolean {
+            val log = logsByDate[date.toString()] ?: return true
+            if (log.dayMode == DayMode.REST) return false
+            return log.items.none { it.status == ItemStatus.DONE || it.status == ItemStatus.PARTIAL }
+        }
+
+        // Case 1: 3+ consecutive absent/missed days immediately before targetDate
+        val d1 = targetDate.minusDays(1)
+        val d2 = targetDate.minusDays(2)
+        val d3 = targetDate.minusDays(3)
+        if (isAbsentOrMissed(d1) && isAbsentOrMissed(d2) && isAbsentOrMissed(d3)) {
+            return true
+        }
+
+        // Case 2: Second day of comeback (d-1 was Day 1 back, preceded by 3+ absent/missed days)
+        val d4 = targetDate.minusDays(4)
+        if (!isAbsentOrMissed(d1) && isAbsentOrMissed(d2) && isAbsentOrMissed(d3) && isAbsentOrMissed(d4)) {
+            return earliestLoggedDate.isBefore(d4)
+        }
+
+        return false
+    }
+
+    fun computeAnalytics(
+        logs: List<DailyLog>,
+        todayKey: String,
+        koBaselineHours: Double,
+        jaBaselineHours: Double,
+    ): AnalyticsSnapshot {
+        val logsByDate = logs.associateBy { it.date }
+        val streak = computeStreak(logsByDate, todayKey)
+        val languageHours = computeLanguageHours(logs, koBaselineHours, jaBaselineHours)
+
+        val today = runCatching { LocalDate.parse(todayKey) }.getOrElse { LocalDate.now() }
+        val cutoff7d = today.minusDays(6)
+        val cutoff30d = today.minusDays(29)
+
+        var lang7d = 0
+        var cbse7d = 0
+        var tech7d = 0
+        var lang30d = 0
+        var cbse30d = 0
+        var tech30d = 0
+
+        var totalProblems = 0
+        val subjectProblems = mutableMapOf<CbseSubject, Int>()
+
+        var ankiActiveDays = 0
+        var ankiTotalMinSum = 0
+
+        val skipCounts = mutableMapOf<SkipReason, Int>()
+
+        for (log in logs) {
+            val summary = computeSummary(log.items, log.extras)
+            val date = runCatching { LocalDate.parse(log.date) }.getOrNull()
+            if (date != null && !date.isAfter(today)) {
+                if (!date.isBefore(cutoff7d)) {
+                    lang7d += summary.langTotalMin
+                    cbse7d += summary.cbseTotalMin
+                    tech7d += summary.techTotalMin
+                }
+                if (!date.isBefore(cutoff30d)) {
+                    lang30d += summary.langTotalMin
+                    cbse30d += summary.cbseTotalMin
+                    tech30d += summary.techTotalMin
+                }
+            }
+
+            if (summary.ankiTotalMin > 0) {
+                ankiActiveDays++
+                ankiTotalMinSum += summary.ankiTotalMin
+            }
+
+            for (item in log.items) {
+                if (item.pillar == Pillar.CBSE && item.status.countsTowardMinutes()) {
+                    val probs = item.problems ?: 0
+                    if (probs > 0) {
+                        totalProblems += probs
+                        val subj = item.subject ?: CbseSubject.MATH
+                        subjectProblems[subj] = (subjectProblems[subj] ?: 0) + probs
+                    }
+                }
+                if ((item.status == ItemStatus.MISSED || item.status == ItemStatus.PARTIAL) && item.skipReason != null) {
+                    skipCounts[item.skipReason] = (skipCounts[item.skipReason] ?: 0) + 1
+                }
+            }
+        }
+
+        val ankiAvg = if (ankiActiveDays > 0) ankiTotalMinSum.toDouble() / ankiActiveDays else 0.0
+        val topSkips = skipCounts.entries
+            .sortedByDescending { it.value }
+            .take(5)
+            .map { SkipReasonCount(it.key, it.value) }
+
+        return AnalyticsSnapshot(
+            streak = streak,
+            languageHours = languageHours,
+            lang7dMin = lang7d,
+            cbse7dMin = cbse7d,
+            tech7dMin = tech7d,
+            lang30dMin = lang30d,
+            cbse30dMin = cbse30d,
+            tech30dMin = tech30d,
+            totalCbseProblems = totalProblems,
+            cbseProblemsBySubject = subjectProblems,
+            ankiDailyAvgMin = ankiAvg,
+            topSkipReasons = topSkips,
+        )
+    }
 }

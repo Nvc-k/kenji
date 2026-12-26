@@ -62,6 +62,8 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KENJI_API_URL: ${{ secrets.KENJI_API_URL }}
+          KENJI_API_KEY: ${{ secrets.KENJI_API_KEY }}
         run: gradle testDebugUnitTest assembleRelease --no-daemon
 
       - name: Package kenji.apk
