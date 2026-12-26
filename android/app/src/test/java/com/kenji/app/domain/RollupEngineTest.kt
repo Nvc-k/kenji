@@ -16,7 +16,7 @@ class RollupEngineTest {
     }
 
     @Test
-    fun `getPlannedItems returns 7 blocks on Mon-Fri and 5 on Sunday`() {
+    fun `getPlannedItems returns 7 blocks on Mon-Fri and 4 on Sunday`() {
         // 2026-12-28 is Monday
         val mondayT2 = SchedulePresets.getPlannedItems("2026-12-28", ScheduleTier.TIER_2_OPEN, ActiveLang.KO)
         assertEquals(7, mondayT2.size)
@@ -30,9 +30,9 @@ class RollupEngineTest {
         assertEquals(90, saturdayT1.first { it.itemKey == "lang_weekend_block" }.targetMin)
         assertEquals(50, saturdayT1.first { it.itemKey == "cbse_study" }.targetMin)
 
-        // 2026-12-27 is Sunday (weekend, no CBSE, no Tech = 3 blocks)
+        // 2026-12-27 is Sunday (4 lang blocks: morning_anki, deadtime_audio, weekend_block, presleep_anki)
         val sundayT2 = SchedulePresets.getPlannedItems("2026-12-27", ScheduleTier.TIER_2_OPEN, ActiveLang.JA)
-        assertEquals(3, sundayT2.size)
+        assertEquals(4, sundayT2.size)
         assertEquals(95, sundayT2.first { it.itemKey == "lang_weekend_block" }.targetMin)
         assertEquals(LangCode.JA, sundayT2.first().lang)
     }
