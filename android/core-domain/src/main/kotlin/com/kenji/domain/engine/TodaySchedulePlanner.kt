@@ -65,13 +65,22 @@ enum class StreakStatus {
     UNLIT,
     LIT,
     PROTECTED,
+    FROZEN,
     AT_RISK
+}
+
+enum class StreakDayState {
+    ACTIVE,
+    FROZEN,
+    MISSED,
+    UPCOMING
 }
 
 data class StreakDayDot(
     val date: IstDate,
     val isActive: Boolean,
-    val isRest: Boolean = false
+    val isRest: Boolean = false,
+    val state: StreakDayState = if (isActive) StreakDayState.ACTIVE else StreakDayState.MISSED
 )
 
 data class StreakEvaluation(
@@ -79,6 +88,8 @@ data class StreakEvaluation(
     val streakDays: Int,
     val longestStreakDays: Int = streakDays,
     val last7Days: List<StreakDayDot> = emptyList(),
+    val dayStatesByIso: Map<String, StreakDayState> = emptyMap(),
+    val nextFreezeAllowance: Int = 2,
     val microCopy: String = "${streakDays}d"
 )
 
@@ -366,61 +377,110 @@ object TodaySchedulePlanner {
         restDates: Set<IstDate> = emptySet()
     ): StreakEvaluation {
         val qualifyingDates = activeDates + restDates
-        val currentStreak = computeCurrentStreak(today, qualifyingDates)
-        val longestStreak = maxOf(currentStreak, computeLongestStreak(qualifyingDates))
+        val earliest = qualifyingDates.minOrNull()?.let { minOf(it, today.plusDays(-89)) } ?: today.plusDays(-89)
+
+        var currentStreak = 0
+        var longestStreak = 0
+        var freezeAllowance = 2
+        var consecutiveFrozen = 0
+        var usedFreezeInSegment = false
+        val dayStatesByIso = LinkedHashMap<String, StreakDayState>()
+
+        var cursor = earliest
+        while (cursor < today) {
+            if (cursor in qualifyingDates) {
+                currentStreak += 1
+                if (currentStreak > longestStreak) longestStreak = currentStreak
+                if (usedFreezeInSegment) {
+                    freezeAllowance = if (freezeAllowance == 2) 1 else 2
+                    usedFreezeInSegment = false
+                }
+                consecutiveFrozen = 0
+                dayStatesByIso[cursor.iso] = StreakDayState.ACTIVE
+            } else if (currentStreak > 0 && consecutiveFrozen < freezeAllowance) {
+                consecutiveFrozen += 1
+                usedFreezeInSegment = true
+                dayStatesByIso[cursor.iso] = StreakDayState.FROZEN
+            } else {
+                currentStreak = 0
+                consecutiveFrozen = 0
+                usedFreezeInSegment = false
+                freezeAllowance = 2
+                dayStatesByIso[cursor.iso] = StreakDayState.MISSED
+            }
+            cursor = cursor.plusDays(1)
+        }
+
+        // Evaluate today without prematurely breaking or consuming freeze before day ends
+        val todayActive = today in qualifyingDates
+        val effectiveNextAllowance: Int
+        if (todayActive) {
+            currentStreak += 1
+            if (currentStreak > longestStreak) longestStreak = currentStreak
+            effectiveNextAllowance = if (usedFreezeInSegment) {
+                if (freezeAllowance == 2) 1 else 2
+            } else {
+                freezeAllowance
+            }
+            dayStatesByIso[today.iso] = StreakDayState.ACTIVE
+        } else {
+            effectiveNextAllowance = freezeAllowance
+            dayStatesByIso[today.iso] = StreakDayState.MISSED
+        }
+
         val last7Days = (0..6).map { offset ->
             val date = today.plusDays((offset - 6).toLong())
+            val state = dayStatesByIso[date.iso] ?: StreakDayState.MISSED
             val isRestOnly = date in restDates && date !in activeDates
             StreakDayDot(
                 date = date,
-                isActive = date in qualifyingDates,
-                isRest = isRestOnly
+                isActive = state == StreakDayState.ACTIVE,
+                isRest = isRestOnly,
+                state = state
             )
         }
+
         val status = when {
             today in activeDates -> StreakStatus.LIT
             today in restDates -> StreakStatus.PROTECTED
+            currentStreak > 0 && consecutiveFrozen > 0 -> StreakStatus.FROZEN
             hourIst >= 20 -> StreakStatus.AT_RISK
             else -> StreakStatus.UNLIT
         }
+
         return StreakEvaluation(
             status = status,
             streakDays = currentStreak,
             longestStreakDays = longestStreak,
             last7Days = last7Days,
+            dayStatesByIso = dayStatesByIso,
+            nextFreezeAllowance = effectiveNextAllowance,
             microCopy = "${currentStreak}d"
         )
     }
 
-    private fun computeCurrentStreak(today: IstDate, qualifyingDates: Set<IstDate>): Int {
-        if (qualifyingDates.isEmpty()) return 0
-        var cursor = when {
-            today in qualifyingDates -> today
-            today.plusDays(-1) in qualifyingDates -> today.plusDays(-1)
-            else -> return 0
-        }
-        var count = 0
-        while (cursor in qualifyingDates) {
-            count++
-            cursor = cursor.plusDays(-1)
-        }
-        return count
-    }
-
-    private fun computeLongestStreak(qualifyingDates: Set<IstDate>): Int {
-        if (qualifyingDates.isEmpty()) return 0
-        val sorted = qualifyingDates.sorted()
-        var best = 1
-        var run = 1
-        for (i in 1 until sorted.size) {
-            if (sorted[i - 1].daysBetween(sorted[i]) == 1L) {
-                run++
-                if (run > best) best = run
-            } else {
-                run = 1
+    fun weekDots(
+        today: IstDate,
+        weekOffset: Int,
+        dayStatesByIso: Map<String, StreakDayState>,
+        restDates: Set<IstDate> = emptySet()
+    ): List<StreakDayDot> {
+        val localToday = today.toLocalDate()
+        val mondayOfCurrentWeek = localToday.minusDays((localToday.dayOfWeek.value - 1).toLong())
+        val targetMonday = mondayOfCurrentWeek.plusWeeks(weekOffset.toLong())
+        return (0..6).map { dayIdx ->
+            val d = IstDate.fromLocalDate(targetMonday.plusDays(dayIdx.toLong()))
+            val state = when {
+                d > today -> StreakDayState.UPCOMING
+                else -> dayStatesByIso[d.iso] ?: StreakDayState.MISSED
             }
+            StreakDayDot(
+                date = d,
+                isActive = state == StreakDayState.ACTIVE,
+                isRest = d in restDates,
+                state = state
+            )
         }
-        return best
     }
 
     fun evaluateStreak(

@@ -1,10 +1,17 @@
 package com.kenji.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.background
@@ -71,6 +78,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
@@ -726,50 +734,66 @@ fun <T> KenjiDropdown(
                 properties = PopupProperties(focusable = true),
                 onDismissRequest = { onExpandedChange(false) },
             ) {
-                Column(
-                    modifier = Modifier
-                        .then(if (triggerWidthPx > 0) Modifier.width(dropdownWidthDp) else Modifier)
-                        .shadow(8.dp, RoundedCornerShape(16.dp))
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(KenjiColors.SurfaceElevated)
-                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(16.dp)),
+                val visibleState = remember {
+                    MutableTransitionState(false).apply { targetState = true }
+                }
+                AnimatedVisibility(
+                    visibleState = visibleState,
+                    enter = fadeIn(tween(150)) + expandVertically(
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 280f),
+                        expandFrom = Alignment.Top,
+                    ),
+                    exit = fadeOut(tween(120)) + shrinkVertically(
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 280f),
+                        shrinkTowards = Alignment.Top,
+                    ),
                 ) {
-                    options.forEachIndexed { idx, opt ->
-                        val isSelected = opt == selected
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .background(if (isSelected) KenjiColors.SageSurface else Color.Transparent)
-                                .clickable {
-                                    onSelect(opt)
-                                    onExpandedChange(false)
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = label(opt),
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = if (isSelected) KenjiColors.Sage else KenjiColors.Primary,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Lucide.Check,
-                                    contentDescription = "Selected",
-                                    tint = KenjiColors.Sage,
-                                    modifier = Modifier.size(15.dp),
+                    Column(
+                        modifier = Modifier
+                            .then(if (triggerWidthPx > 0) Modifier.width(dropdownWidthDp) else Modifier)
+                            .graphicsLayer { transformOrigin = TransformOrigin(0.5f, 0f) }
+                            .shadow(8.dp, RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(KenjiColors.SurfaceElevated)
+                            .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(16.dp)),
+                    ) {
+                        options.forEachIndexed { idx, opt ->
+                            val isSelected = opt == selected
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .background(if (isSelected) KenjiColors.SageSurface else Color.Transparent)
+                                    .clickable {
+                                        onSelect(opt)
+                                        onExpandedChange(false)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = label(opt),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        color = if (isSelected) KenjiColors.Sage else KenjiColors.Primary,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Lucide.Check,
+                                        contentDescription = "Selected",
+                                        tint = KenjiColors.Sage,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
                             }
-                        }
-                        if (idx < options.lastIndex) {
-                            KenjiHairlineDivider()
+                            if (idx < options.lastIndex) {
+                                KenjiHairlineDivider()
+                            }
                         }
                     }
                 }

@@ -417,7 +417,7 @@ class TodayRepository(
     }
 
     suspend fun computeStreakEvaluation(todayIst: IstDate, hourIst: Int): StreakEvaluation {
-        val fromDate = todayIst.plusDays(-90)
+        val fromDate = todayIst.plusDays(-120)
         val sessions = db.studySessionDao().getRange(fromDate.iso, todayIst.iso)
             .filter { it.deletedAtMs == null }
         val anki = db.ankiDailySnapshotDao().getRange(fromDate.iso, todayIst.iso)
@@ -547,17 +547,25 @@ class TodayRepository(
         onScheduleChanged()
     }
 
-    suspend fun reorderScheduleBlocks(orderedIds: List<String>) {
-        if (orderedIds.isEmpty()) return
+    suspend fun reorderScheduleBlocks(reorderedBlocks: List<ScheduleBlockEntity>) {
+        if (reorderedBlocks.isEmpty()) return
         db.withTransaction {
             val existingById = db.scheduleBlockDao().getAll().associateBy { it.id }
             val nowMs = clock.nowEpochMs()
             val updatedList = mutableListOf<ScheduleBlockEntity>()
-            orderedIds.forEachIndexed { idx, id ->
-                val existing = existingById[id] ?: return@forEachIndexed
+            reorderedBlocks.forEachIndexed { idx, next ->
+                val existing = existingById[next.id] ?: return@forEachIndexed
                 val newOrder = (idx + 1) * 10
-                if (existing.sortOrder != newOrder) {
-                    val updated = existing.copy(sortOrder = newOrder, updatedAtMs = nowMs)
+                if (existing.sortOrder != newOrder ||
+                    existing.startTimeIst != next.startTimeIst ||
+                    existing.window != next.window
+                ) {
+                    val updated = existing.copy(
+                        sortOrder = newOrder,
+                        startTimeIst = next.startTimeIst,
+                        window = next.window,
+                        updatedAtMs = nowMs
+                    )
                     updatedList += updated
                     outboxEnqueuer.enqueue(
                         entityType = "schedule_block",

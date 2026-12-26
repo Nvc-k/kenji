@@ -197,26 +197,50 @@ class TodaySchedulePlannerTest {
     }
 
     @Test
-    fun `computeStreak computes current, longest, and 7-day dots`() {
-        val today = IstDate("2027-01-18")
+    fun `computeStreak applies alternating 2-1-2-1 freeze and builds multi-week dots`() {
+        // Day 1..2 active (Jan 1..2) -> streak 2, allowance 2
+        // Day 3..4 missed (Jan 3..4) -> 2 days FROZEN
+        // Day 5 active (Jan 5) -> streak 3, next allowance toggles to 1
+        // Day 6 missed (Jan 6) -> 1 day FROZEN
+        // Day 7 active (Jan 7) -> streak 4, next allowance toggles to 2
+        // Day 8..10 missed (Jan 8..10) -> Jan 8..9 FROZEN, Jan 10 MISSED -> streak resets to 0, allowance resets to 2
+        // Day 11..12 active (Jan 11..12) -> streak 2, allowance 2
+        val today = IstDate("2027-01-12")
         val active = setOf(
-            IstDate("2027-01-10"),
+            IstDate("2027-01-01"),
+            IstDate("2027-01-02"),
+            IstDate("2027-01-05"),
+            IstDate("2027-01-07"),
             IstDate("2027-01-11"),
-            IstDate("2027-01-12"),
-            IstDate("2027-01-13"),
-            IstDate("2027-01-16"),
-            IstDate("2027-01-18")
+            IstDate("2027-01-12")
         )
-        val rest = setOf(IstDate("2027-01-17"))
 
-        val eval = TodaySchedulePlanner.computeStreak(today, hourIst = 14, activeDates = active, restDates = rest)
+        val eval = TodaySchedulePlanner.computeStreak(today, hourIst = 14, activeDates = active)
         assertEquals(StreakStatus.LIT, eval.status)
-        assertEquals(3, eval.streakDays)
+        assertEquals(2, eval.streakDays)
         assertEquals(4, eval.longestStreakDays)
-        assertEquals(7, eval.last7Days.size)
-        assertFalse(eval.last7Days[3].isActive) // Jan 15
-        assertTrue(eval.last7Days[4].isActive)  // Jan 16
-        assertTrue(eval.last7Days[5].isRest)    // Jan 17
-        assertTrue(eval.last7Days[6].isActive)  // Jan 18
+        assertEquals(2, eval.nextFreezeAllowance)
+        assertEquals(StreakDayState.FROZEN, eval.dayStatesByIso["2027-01-03"])
+        assertEquals(StreakDayState.FROZEN, eval.dayStatesByIso["2027-01-04"])
+        assertEquals(StreakDayState.FROZEN, eval.dayStatesByIso["2027-01-06"])
+        assertEquals(StreakDayState.FROZEN, eval.dayStatesByIso["2027-01-08"])
+        assertEquals(StreakDayState.FROZEN, eval.dayStatesByIso["2027-01-09"])
+        assertEquals(StreakDayState.MISSED, eval.dayStatesByIso["2027-01-10"])
+        assertEquals(StreakDayState.ACTIVE, eval.dayStatesByIso["2027-01-12"])
+
+        // Verify next week dots are UPCOMING
+        val nextWeek = TodaySchedulePlanner.weekDots(today, weekOffset = 1, eval.dayStatesByIso)
+        assertEquals(7, nextWeek.size)
+        assertTrue(nextWeek.all { it.state == StreakDayState.UPCOMING })
+    }
+
+    @Test
+    fun `computeStreak marks FROZEN status today when yesterday was frozen and today not yet active`() {
+        val today = IstDate("2027-01-04")
+        val active = setOf(IstDate("2027-01-01"), IstDate("2027-01-02"))
+        val eval = TodaySchedulePlanner.computeStreak(today, hourIst = 10, activeDates = active)
+        assertEquals(StreakStatus.FROZEN, eval.status)
+        assertEquals(2, eval.streakDays)
+        assertEquals(StreakDayState.FROZEN, eval.dayStatesByIso["2027-01-03"])
     }
 }

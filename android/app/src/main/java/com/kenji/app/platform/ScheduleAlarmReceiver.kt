@@ -281,20 +281,20 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
     }
 
     private fun copyForBlock(block: ScheduleBlockEntity): Pair<String, String> = when (block.id) {
-        "sched_morning_anki" -> "7:00 AM · Morning Korean Anki (12m)" to
-            "Due reviews first keeps your streak effortless."
-        "sched_walks_audio" -> "8:30 AM · Walks Audio" to
-            "Replay audio you already watched—zero extra desk time."
-        "sched_midday_cbse" -> "11:00 AM · CBSE Core (Pen > Screen)" to
-            "Start with 15m of Math pen-solving. Momentum follows."
-        "sched_lunch_reading" -> "1:30 PM · Lunch Audio-First Reading" to
-            "Listen along once, then tap unknown words with Yomitan."
-        "sched_evening_pc" -> "5:30 PM · Evening PC Immersion" to
-            "25–30m of Korean CI + 5m shadowing. Keep it light."
-        "sched_night_anki" -> "9:30 PM · Pre-Sleep Anki Wrap" to
-            "10m to clear any leftover cards before bed."
-        else -> "${block.startTimeIst} · ${block.title} (${block.targetMin}m)" to
-            "Ready when you are—even 5 minutes counts."
+        "sched_morning_anki" -> "Morning Anki · 12m" to
+            "Clear your due cards first."
+        "sched_walks_audio" -> "Walks Audio · 55m" to
+            "Replay audio you already watched."
+        "sched_midday_cbse" -> "CBSE Study · 11:00" to
+            "Time for a quick solve session."
+        "sched_lunch_reading" -> "Lunch Reading · 20m" to
+            "Listen along, then check new words."
+        "sched_evening_pc" -> "Evening Korean · 30m" to
+            "Watch a video and shadow for 5m."
+        "sched_night_anki" -> "Pre-sleep Anki · 21:30" to
+            "Wrap up any leftover cards."
+        else -> "${block.title} · ${block.startTimeIst}" to
+            "${block.targetMin}m block starting now."
     }
 
     companion object {

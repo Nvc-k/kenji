@@ -706,9 +706,9 @@ class TodayViewModel(
         }
     }
 
-    fun reorderScheduleBlocks(orderedIds: List<String>) {
+    fun reorderScheduleBlocks(reorderedBlocks: List<ScheduleBlockEntity>) {
         viewModelScope.launch {
-            todayRepository.reorderScheduleBlocks(orderedIds)
+            todayRepository.reorderScheduleBlocks(reorderedBlocks)
             SyncWorker.enqueueImmediate(appContext)
         }
     }
