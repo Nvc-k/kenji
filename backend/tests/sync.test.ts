@@ -445,4 +445,84 @@ describe('Sync Push & Pull', () => {
     expect(JSON.parse(b2.changes[0].payloadJson).penVerified).toBe(true);
     expect(b2.hasMore).toBe(false);
   });
+
+  it('syncs study_session v2 telemetry and schedule_blocks', async () => {
+    const { db, env } = createTestEnv();
+
+    // Verify 8 seeded schedule blocks exist from 0002 migration
+    const seeded = await db.prepare('SELECT COUNT(*) as cnt FROM schedule_blocks').first<{ cnt: number }>();
+    expect(seeded?.cnt).toBe(8);
+
+    const res = await app.request(
+      '/v1/sync/push',
+      {
+        method: 'POST',
+        headers: AUTH_HEADERS,
+        body: JSON.stringify({
+          mutations: [
+            {
+              clientMutationId: '77777777-7777-4777-8777-777777777771',
+              entityType: 'study_session',
+              op: 'UPSERT',
+              baseUpdatedAtMs: 0,
+              payload: {
+                id: 'sess-v2-1',
+                date: '2027-01-21',
+                pillar: 'CBSE',
+                subjectId: '041',
+                chapterId: null,
+                mode: 'SOLVE_PEN',
+                durationSec: 4800,
+                penVerified: true,
+                loggedAtMs: 1700000000123,
+                loggedHourIst: 11,
+                modeTag: 'CRUNCH',
+                customLabel: null,
+                note: 'Integration pyqs',
+                scheduledBlockId: 'sched_midday_cbse',
+                createdAtMs: 1700000000123,
+                updatedAtMs: 1700000000123,
+                deletedAtMs: null,
+              },
+            },
+            {
+              clientMutationId: '77777777-7777-4777-8777-777777777772',
+              entityType: 'schedule_block',
+              op: 'UPSERT',
+              baseUpdatedAtMs: 0,
+              payload: {
+                id: 'sched_custom_1',
+                window: 'EVENING',
+                startTimeIst: '19:00',
+                title: 'Evening Physics Drill',
+                pillar: 'CBSE',
+                defaultKind: 'SOLVE_PEN',
+                targetMin: 45,
+                daysMask: 'ALL',
+                isEnabled: true,
+                sortOrder: 52,
+                updatedAtMs: 1700000000200,
+                deletedAtMs: null,
+              },
+            },
+          ],
+        }),
+      },
+      env,
+    );
+
+    expect(res.status).toBe(200);
+    const pull = await app.request('/v1/sync/pull?sinceMs=1000&limit=10', { headers: AUTH_HEADERS }, env);
+    expect(pull.status).toBe(200);
+    const pullBody = (await pull.json()) as {
+      changes: Array<{ entityType: string; entityId: string; payloadJson: string }>;
+    };
+    const sess = pullBody.changes.find((c) => c.entityType === 'study_session');
+    const block = pullBody.changes.find((c) => c.entityType === 'schedule_block');
+    expect(sess).toBeDefined();
+    expect(JSON.parse(sess!.payloadJson).modeTag).toBe('CRUNCH');
+    expect(JSON.parse(sess!.payloadJson).scheduledBlockId).toBe('sched_midday_cbse');
+    expect(block).toBeDefined();
+    expect(JSON.parse(block!.payloadJson).title).toBe('Evening Physics Drill');
+  });
 });

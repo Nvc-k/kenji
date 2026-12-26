@@ -9,6 +9,7 @@ export const ALLOWED_TABLES = new Set([
   'lang_config',
   'lang_block_completions',
   'deadlines',
+  'schedule_blocks',
   'daily_summary_v',
 ]);
 

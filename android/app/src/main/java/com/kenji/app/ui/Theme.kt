@@ -33,12 +33,15 @@ object KenjiColors {
     val OnPrimary = Color(0xFF1B1A17)
     val Secondary = Color(0xFFA6A39D)
     val Muted = Color(0xFF6F6D68)
-    val Danger = Color(0xFFD87A6C)
-    val DangerSurface = Color(0xFF2E2220)
-    val DangerRim = Color(0xFF5B3832)
-    val Amber = Color(0xFFE0A96D)
-    val AmberSurface = Color(0xFF2B251E)
-    val AmberRim = Color(0xFF52422E)
+    val Sage = Color(0xFF8FA895)
+    val SageSurface = Color(0xFF202621)
+    val SageRim = Color(0xFF39473C)
+    val Terracotta = Color(0xFFC97A6E)
+    val TerracottaSurface = Color(0xFF2B201E)
+    val TerracottaRim = Color(0xFF4E3430)
+    val Danger = Terracotta
+    val DangerSurface = TerracottaSurface
+    val DangerRim = TerracottaRim
 
     // Backward-compatible aliases during screen transition
     val Surface = SurfaceCard

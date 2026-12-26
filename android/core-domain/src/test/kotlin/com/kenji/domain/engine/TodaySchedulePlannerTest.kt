@@ -3,9 +3,12 @@ package com.kenji.domain.engine
 import com.kenji.domain.model.DayMode
 import com.kenji.domain.model.IstDate
 import com.kenji.domain.model.LanguagePhase
+import com.kenji.domain.model.Pillar
 import com.kenji.domain.model.ScheduleTier
+import com.kenji.domain.model.SessionKind
 import com.kenji.domain.model.StudyPhase
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.time.LocalTime
@@ -128,22 +131,92 @@ class TodaySchedulePlannerTest {
     fun `evaluateStreak covers UNLIT, LIT, PROTECTED, and AT_RISK at 20_00 IST`() {
         val unlit = TodaySchedulePlanner.evaluateStreak(14, hourIst = 15, DayMode.NORMAL, false, 0)
         assertEquals(StreakStatus.UNLIT, unlit.status)
-        assertEquals("14d · Log 1 block to keep going", unlit.microCopy)
+        assertEquals("14d", unlit.microCopy)
 
         val atRisk = TodaySchedulePlanner.evaluateStreak(14, hourIst = 20, DayMode.NORMAL, false, 0)
         assertEquals(StreakStatus.AT_RISK, atRisk.status)
-        assertEquals("14d · 2m Floor keeps it alive", atRisk.microCopy)
+        assertEquals("14d", atRisk.microCopy)
 
         val lit = TodaySchedulePlanner.evaluateStreak(15, hourIst = 21, DayMode.NORMAL, true, 0)
         assertEquals(StreakStatus.LIT, lit.status)
-        assertEquals("15d · Today locked in", lit.microCopy)
+        assertEquals("15d", lit.microCopy)
 
         val protectedRest = TodaySchedulePlanner.evaluateStreak(14, hourIst = 21, DayMode.REST, false, 0)
         assertEquals(StreakStatus.PROTECTED, protectedRest.status)
-        assertEquals("14d · Protected (Rest)", protectedRest.microCopy)
+        assertEquals("14d · Protected", protectedRest.microCopy)
 
         val protectedFloor = TodaySchedulePlanner.evaluateStreak(14, hourIst = 21, DayMode.FLOOR, false, 120)
         assertEquals(StreakStatus.PROTECTED, protectedFloor.status)
-        assertEquals("14d · Protected (Floor)", protectedFloor.microCopy)
+        assertEquals("14d · Protected", protectedFloor.microCopy)
+    }
+
+    @Test
+    fun `plan evaluates custom ScheduleBlocks by IST window, daysMask, and backlog`() {
+        val blocks = listOf(
+            ScheduleBlock("sched_am", IstWindow.MORNING, "07:00", "Morning Anki", Pillar.LANGUAGE, SessionKind.ANKI, 12, "ALL", true, 10),
+            ScheduleBlock("sched_cbse", IstWindow.MIDDAY, "11:00", "CBSE Core", Pillar.CBSE, SessionKind.SOLVE_PEN, 80, "ALL", true, 20),
+            ScheduleBlock("sched_wknd", IstWindow.EVENING, "17:30", "Weekend CI", Pillar.LANGUAGE, SessionKind.OUTPUT, 50, "WEEKEND", true, 30),
+            ScheduleBlock("sched_wkdy", IstWindow.EVENING, "17:30", "Weekday PC", Pillar.LANGUAGE, SessionKind.IMMERSION, 30, "WEEKDAY", true, 40)
+        )
+
+        val middayPlan = TodaySchedulePlanner.plan(
+            timeIst = LocalTime.of(12, 0),
+            dateIst = weekday,
+            dayMode = DayMode.NORMAL,
+            tier = ScheduleTier.TIER_2_PRE_JOB,
+            languagePhase = LanguagePhase.KO_P1,
+            studyPhase = StudyPhase.BASE_MATH_A,
+            cbseLoggedSec = 0,
+            ankiLoggedSec = 0,
+            ankiDueCount = 0,
+            immersionLoggedSec = 0,
+            scheduleBlocks = blocks
+        )
+
+        assertEquals("sched_cbse", middayPlan.primaryFocus.id)
+        assertEquals(listOf("sched_am"), middayPlan.waitingBlocks.map { it.id })
+
+        val eveningPlan = TodaySchedulePlanner.plan(
+            timeIst = LocalTime.of(18, 0),
+            dateIst = weekday,
+            dayMode = DayMode.NORMAL,
+            tier = ScheduleTier.TIER_2_PRE_JOB,
+            languagePhase = LanguagePhase.KO_P1,
+            studyPhase = StudyPhase.BASE_MATH_A,
+            cbseLoggedSec = 0,
+            ankiLoggedSec = 0,
+            ankiDueCount = 0,
+            immersionLoggedSec = 0,
+            loggedBlocks = setOf("sched_am"),
+            loggedSecByBlockId = mapOf("sched_cbse" to 80 * 60),
+            scheduleBlocks = blocks
+        )
+
+        assertEquals("sched_wkdy", eveningPlan.primaryFocus.id)
+        assertTrue(eveningPlan.waitingBlocks.isEmpty())
+    }
+
+    @Test
+    fun `computeStreak computes current, longest, and 7-day dots`() {
+        val today = IstDate("2027-01-18")
+        val active = setOf(
+            IstDate("2027-01-10"),
+            IstDate("2027-01-11"),
+            IstDate("2027-01-12"),
+            IstDate("2027-01-13"),
+            IstDate("2027-01-16"),
+            IstDate("2027-01-18")
+        )
+        val rest = setOf(IstDate("2027-01-17"))
+
+        val eval = TodaySchedulePlanner.computeStreak(today, hourIst = 14, activeDates = active, restDates = rest)
+        assertEquals(StreakStatus.LIT, eval.status)
+        assertEquals(3, eval.streakDays)
+        assertEquals(4, eval.longestStreakDays)
+        assertEquals(7, eval.last7Days.size)
+        assertFalse(eval.last7Days[3].isActive) // Jan 15
+        assertTrue(eval.last7Days[4].isActive)  // Jan 16
+        assertTrue(eval.last7Days[5].isRest)    // Jan 17
+        assertTrue(eval.last7Days[6].isActive)  // Jan 18
     }
 }

@@ -37,8 +37,8 @@ function buildUpsertStatement(db: D1Database, m: SyncMutationInput): D1PreparedS
       const deletedAtMs = m.op === 'DELETE' ? (p.deletedAtMs ?? p.updatedAtMs) : (p.deletedAtMs ?? null);
       return db
         .prepare(
-          `INSERT INTO study_sessions (id, date, pillar, subject_id, chapter_id, mode, duration_sec, pen_verified, created_at_ms, updated_at_ms, deleted_at_ms)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO study_sessions (id, date, pillar, subject_id, chapter_id, mode, duration_sec, pen_verified, logged_at_ms, logged_hour_ist, mode_tag, custom_label, note, scheduled_block_id, created_at_ms, updated_at_ms, deleted_at_ms)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              date = excluded.date,
              pillar = excluded.pillar,
@@ -47,6 +47,12 @@ function buildUpsertStatement(db: D1Database, m: SyncMutationInput): D1PreparedS
              mode = excluded.mode,
              duration_sec = excluded.duration_sec,
              pen_verified = excluded.pen_verified,
+             logged_at_ms = excluded.logged_at_ms,
+             logged_hour_ist = excluded.logged_hour_ist,
+             mode_tag = excluded.mode_tag,
+             custom_label = excluded.custom_label,
+             note = excluded.note,
+             scheduled_block_id = excluded.scheduled_block_id,
              created_at_ms = excluded.created_at_ms,
              updated_at_ms = excluded.updated_at_ms,
              deleted_at_ms = excluded.deleted_at_ms`,
@@ -60,7 +66,48 @@ function buildUpsertStatement(db: D1Database, m: SyncMutationInput): D1PreparedS
           p.mode,
           p.durationSec,
           p.penVerified ? 1 : 0,
+          p.loggedAtMs ?? 0,
+          p.loggedHourIst ?? 0,
+          p.modeTag ?? 'NORMAL',
+          p.customLabel ?? null,
+          p.note ?? '',
+          p.scheduledBlockId ?? null,
           p.createdAtMs,
+          p.updatedAtMs,
+          deletedAtMs,
+        );
+    }
+    case 'schedule_block': {
+      const p = m.payload;
+      const deletedAtMs = m.op === 'DELETE' ? (p.deletedAtMs ?? p.updatedAtMs) : (p.deletedAtMs ?? null);
+      return db
+        .prepare(
+          `INSERT INTO schedule_blocks (id, window, start_time_ist, title, pillar, default_kind, target_min, days_mask, is_enabled, sort_order, updated_at_ms, deleted_at_ms)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             window = excluded.window,
+             start_time_ist = excluded.start_time_ist,
+             title = excluded.title,
+             pillar = excluded.pillar,
+             default_kind = excluded.default_kind,
+             target_min = excluded.target_min,
+             days_mask = excluded.days_mask,
+             is_enabled = excluded.is_enabled,
+             sort_order = excluded.sort_order,
+             updated_at_ms = excluded.updated_at_ms,
+             deleted_at_ms = excluded.deleted_at_ms`,
+        )
+        .bind(
+          p.id,
+          p.window,
+          p.startTimeIst,
+          p.title,
+          p.pillar,
+          p.defaultKind,
+          p.targetMin,
+          p.daysMask,
+          p.isEnabled ? 1 : 0,
+          p.sortOrder,
           p.updatedAtMs,
           deletedAtMs,
         );
@@ -307,6 +354,8 @@ async function fetchExistingRow(
         .first();
     case 'deadline':
       return db.prepare('SELECT * FROM deadlines WHERE id = ?').bind(m.payload.id).first();
+    case 'schedule_block':
+      return db.prepare('SELECT * FROM schedule_blocks WHERE id = ?').bind(m.payload.id).first();
   }
 }
 

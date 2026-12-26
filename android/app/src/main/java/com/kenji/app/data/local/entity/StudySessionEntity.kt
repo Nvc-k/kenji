@@ -27,6 +27,18 @@ data class StudySessionEntity(
     val durationSec: Int,
     @ColumnInfo(name = "pen_verified")
     val penVerified: Boolean,
+    @ColumnInfo(name = "logged_at_ms")
+    val loggedAtMs: Long = 0L,
+    @ColumnInfo(name = "logged_hour_ist")
+    val loggedHourIst: Int = 0,
+    @ColumnInfo(name = "mode_tag")
+    val modeTag: String = "NORMAL",
+    @ColumnInfo(name = "custom_label")
+    val customLabel: String? = null,
+    @ColumnInfo(name = "note")
+    val note: String = "",
+    @ColumnInfo(name = "scheduled_block_id")
+    val scheduledBlockId: String? = null,
     @ColumnInfo(name = "created_at_ms")
     val createdAtMs: Long,
     @ColumnInfo(name = "updated_at_ms")

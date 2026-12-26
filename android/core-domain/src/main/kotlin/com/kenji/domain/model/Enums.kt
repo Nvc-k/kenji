@@ -67,6 +67,7 @@ enum class LanguagePhase {
 enum class Pillar {
     CBSE,
     LANGUAGE,
+    OTHER,
     TECH,
     FINANCE
 }
@@ -75,11 +76,21 @@ enum class Pillar {
 enum class SessionKind {
     VIDEO,
     SOLVE,
+    SOLVE_PEN,
+    SOLVE_NO_PEN,
     MOCK,
+    REVIEW,
+    CONCEPT,
     ANKI,
     IMMERSION,
+    READING,
     OUTPUT,
-    OTHER
+    CUSTOM,
+    OTHER;
+
+    fun isPenSolving(): Boolean = this == SOLVE_PEN || this == SOLVE
+
+    fun isPenVerified(): Boolean = isPenSolving() || this == MOCK
 }
 
 @Serializable

@@ -27,11 +27,16 @@ export class SqliteD1Database {
 
   constructor() {
     this.db = new DatabaseSync(':memory:');
-    const migrationSql = readFileSync(
+    const migration0001 = readFileSync(
       resolve(process.cwd(), 'migrations/0001_init.sql'),
       'utf-8',
     );
-    this.db.exec(migrationSql);
+    const migration0002 = readFileSync(
+      resolve(process.cwd(), 'migrations/0002_today_v2_telemetry.sql'),
+      'utf-8',
+    );
+    this.db.exec(migration0001);
+    this.db.exec(migration0002);
   }
 
   prepare(sql: string): D1PreparedStatement {

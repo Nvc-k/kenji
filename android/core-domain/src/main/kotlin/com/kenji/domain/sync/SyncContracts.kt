@@ -45,7 +45,29 @@ data class StudySessionPayload(
     val mode: SessionKind,
     val durationSec: Int,
     val penVerified: Boolean,
+    val loggedAtMs: Long = 0L,
+    val loggedHourIst: Int = 0,
+    val modeTag: DayMode = DayMode.NORMAL,
+    val customLabel: String? = null,
+    val note: String = "",
+    val scheduledBlockId: String? = null,
     val createdAtMs: Long,
+    val updatedAtMs: Long,
+    val deletedAtMs: Long? = null
+)
+
+@Serializable
+data class ScheduleBlockPayload(
+    val id: String,
+    val window: String,
+    val startTimeIst: String,
+    val title: String,
+    val pillar: Pillar,
+    val defaultKind: SessionKind,
+    val targetMin: Int,
+    val daysMask: String,
+    val isEnabled: Boolean,
+    val sortOrder: Int,
     val updatedAtMs: Long,
     val deletedAtMs: Long? = null
 )
@@ -261,6 +283,15 @@ sealed interface SyncMutationInput {
         override val op: SyncOp = SyncOp.UPSERT,
         override val baseUpdatedAtMs: Long,
         val payload: DeadlinePayload
+    ) : SyncMutationInput
+
+    @Serializable
+    @SerialName("schedule_block")
+    data class ScheduleBlockMutation(
+        override val clientMutationId: String,
+        override val op: SyncOp,
+        override val baseUpdatedAtMs: Long,
+        val payload: ScheduleBlockPayload
     ) : SyncMutationInput
 }
 

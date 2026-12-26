@@ -63,9 +63,54 @@ object DatabaseSeeder {
             }
             db.insert("lang_config", SQLiteDatabase.CONFLICT_IGNORE, langConfigValues)
 
+            seedScheduleBlocks(db, nowMs)
+
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+        }
+    }
+
+    fun seedScheduleBlocks(db: SupportSQLiteDatabase, nowMs: Long) {
+        data class SeedBlock(
+            val id: String,
+            val window: String,
+            val startTimeIst: String,
+            val title: String,
+            val pillar: String,
+            val defaultKind: String,
+            val targetMin: Int,
+            val daysMask: String,
+            val sortOrder: Int
+        )
+
+        val blocks = listOf(
+            SeedBlock("sched_morning_anki", "MORNING", "07:00", "Morning Korean Anki", "LANGUAGE", "ANKI", 12, "ALL", 10),
+            SeedBlock("sched_walks_audio", "MORNING", "08:30", "Walks / Commute Audio", "LANGUAGE", "IMMERSION", 55, "ALL", 20),
+            SeedBlock("sched_wknd_am", "MORNING", "09:30", "Weekend Grammar & CI (AM)", "LANGUAGE", "IMMERSION", 45, "WEEKEND", 25),
+            SeedBlock("sched_midday_cbse", "MIDDAY", "11:00", "CBSE Core (Pen > Screen)", "CBSE", "SOLVE_PEN", 80, "ALL", 30),
+            SeedBlock("sched_lunch_reading", "MIDDAY", "13:30", "Lunch Audio-First Reading", "LANGUAGE", "READING", 20, "WEEKDAY", 40),
+            SeedBlock("sched_evening_pc", "EVENING", "17:30", "Evening PC Immersion", "LANGUAGE", "IMMERSION", 30, "WEEKDAY", 50),
+            SeedBlock("sched_wknd_pm", "EVENING", "17:30", "Weekend Mined Cards & CI (PM)", "LANGUAGE", "OUTPUT", 50, "WEEKEND", 55),
+            SeedBlock("sched_night_anki", "NIGHT", "21:30", "Pre-Sleep Anki Wrap", "LANGUAGE", "ANKI", 10, "ALL", 60)
+        )
+
+        for (b in blocks) {
+            val values = ContentValues().apply {
+                put("id", b.id)
+                put("window", b.window)
+                put("start_time_ist", b.startTimeIst)
+                put("title", b.title)
+                put("pillar", b.pillar)
+                put("default_kind", b.defaultKind)
+                put("target_min", b.targetMin)
+                put("days_mask", b.daysMask)
+                put("is_enabled", 1)
+                put("sort_order", b.sortOrder)
+                put("updated_at_ms", nowMs)
+                putNull("deleted_at_ms")
+            }
+            db.insert("schedule_blocks", SQLiteDatabase.CONFLICT_IGNORE, values)
         }
     }
 }

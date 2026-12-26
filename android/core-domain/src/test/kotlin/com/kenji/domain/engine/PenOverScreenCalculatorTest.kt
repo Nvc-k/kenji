@@ -59,4 +59,21 @@ class PenOverScreenCalculatorTest {
         val mathJan18 = calculator.calculateForSubject(jan18, math, sessions)
         assertEquals(2400, mathJan18.solveDeficitSec)
     }
+
+    @Test
+    fun `SOLVE_PEN counts toward pen solving while SOLVE_NO_PEN does not`() {
+        val date = IstDate("2027-01-18")
+        val sessions = listOf(
+            StudySessionRecord(date, Pillar.CBSE, math, SessionKind.VIDEO, 1200),       // 20m -> needs 40m
+            StudySessionRecord(date, Pillar.CBSE, math, SessionKind.SOLVE_NO_PEN, 1800), // 30m ignored
+            StudySessionRecord(date, Pillar.CBSE, math, SessionKind.SOLVE_PEN, 1200)     // 20m counted
+        )
+
+        val summary = calculator.calculateForSubject(date, math, sessions)
+
+        assertEquals(1200, summary.videoSec)
+        assertEquals(1200, summary.solveSec)
+        assertEquals(1200, summary.solveDeficitSec)
+        assertTrue(summary.hasDeficit)
+    }
 }

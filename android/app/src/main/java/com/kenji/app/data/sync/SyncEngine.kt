@@ -12,6 +12,7 @@ import com.kenji.app.data.local.entity.ErrorEntryEntity
 import com.kenji.app.data.local.entity.LangBlockCompletionEntity
 import com.kenji.app.data.local.entity.LangConfigEntity
 import com.kenji.app.data.local.entity.MockExamEntity
+import com.kenji.app.data.local.entity.ScheduleBlockEntity
 import com.kenji.app.data.local.entity.StudySessionEntity
 import com.kenji.app.data.local.entity.SyncConflictLogEntity
 import com.kenji.app.data.local.entity.SyncOutboxEntity
@@ -28,6 +29,7 @@ import com.kenji.domain.sync.LangBlockPayload
 import com.kenji.domain.sync.LangConfigPayload
 import com.kenji.domain.sync.MockExamPayload
 import com.kenji.domain.sync.MutationAckStatus
+import com.kenji.domain.sync.ScheduleBlockPayload
 import com.kenji.domain.sync.StudySessionPayload
 import com.kenji.domain.sync.SyncMutationInput
 import com.kenji.domain.sync.SyncPushRequest
@@ -326,6 +328,12 @@ class RoomSyncStore(
                         mode = p.mode.name,
                         durationSec = p.durationSec,
                         penVerified = p.penVerified,
+                        loggedAtMs = p.loggedAtMs,
+                        loggedHourIst = p.loggedHourIst,
+                        modeTag = p.modeTag.name,
+                        customLabel = p.customLabel,
+                        note = p.note,
+                        scheduledBlockId = p.scheduledBlockId,
                         createdAtMs = p.createdAtMs,
                         updatedAtMs = p.updatedAtMs,
                         deletedAtMs = p.deletedAtMs
@@ -471,6 +479,25 @@ class RoomSyncStore(
                         checklistJson = p.checklistJson,
                         acknowledgedAtMs = p.acknowledgedAtMs,
                         updatedAtMs = p.updatedAtMs
+                    )
+                )
+            }
+            "schedule_block" -> {
+                val p = json.decodeFromString<ScheduleBlockPayload>(payloadJson)
+                db.scheduleBlockDao().upsert(
+                    ScheduleBlockEntity(
+                        id = p.id,
+                        window = p.window,
+                        startTimeIst = p.startTimeIst,
+                        title = p.title,
+                        pillar = p.pillar.name,
+                        defaultKind = p.defaultKind.name,
+                        targetMin = p.targetMin,
+                        daysMask = p.daysMask,
+                        isEnabled = p.isEnabled,
+                        sortOrder = p.sortOrder,
+                        updatedAtMs = p.updatedAtMs,
+                        deletedAtMs = p.deletedAtMs
                     )
                 )
             }

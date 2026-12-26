@@ -22,15 +22,21 @@ export const ScheduleTierSchema = z.enum(['TIER_2_PRE_JOB', 'TIER_1_JOB_CBSE']);
 
 export const LanguagePhaseSchema = z.enum(['KO_P1', 'KO_P2', 'JP_P3']);
 
-export const PillarSchema = z.enum(['CBSE', 'LANGUAGE', 'TECH', 'FINANCE']);
+export const PillarSchema = z.enum(['CBSE', 'LANGUAGE', 'OTHER', 'TECH', 'FINANCE']);
 
 export const SessionKindSchema = z.enum([
   'VIDEO',
   'SOLVE',
+  'SOLVE_PEN',
+  'SOLVE_NO_PEN',
   'MOCK',
+  'REVIEW',
+  'CONCEPT',
   'ANKI',
   'IMMERSION',
+  'READING',
   'OUTPUT',
+  'CUSTOM',
   'OTHER',
 ]);
 
@@ -88,7 +94,28 @@ export const StudySessionPayloadSchema = z.object({
   mode: SessionKindSchema,
   durationSec: z.number().int().nonnegative(),
   penVerified: z.boolean(),
+  loggedAtMs: z.number().int().nonnegative().optional().default(0),
+  loggedHourIst: z.number().int().min(0).max(23).optional().default(0),
+  modeTag: DayModeSchema.optional().default('NORMAL'),
+  customLabel: z.string().nullable().optional().default(null),
+  note: z.string().optional().default(''),
+  scheduledBlockId: z.string().nullable().optional().default(null),
   createdAtMs: z.number().int().nonnegative(),
+  updatedAtMs: z.number().int().nonnegative(),
+  deletedAtMs: z.number().int().nonnegative().nullable().optional().default(null),
+});
+
+export const ScheduleBlockPayloadSchema = z.object({
+  id: z.string().min(1),
+  window: z.enum(['MORNING', 'MIDDAY', 'EVENING', 'NIGHT']),
+  startTimeIst: z.string().regex(/^\d{2}:\d{2}$/),
+  title: z.string().min(1),
+  pillar: PillarSchema,
+  defaultKind: SessionKindSchema,
+  targetMin: z.number().int().nonnegative(),
+  daysMask: z.enum(['ALL', 'WEEKDAY', 'WEEKEND']),
+  isEnabled: z.boolean(),
+  sortOrder: z.number().int().nonnegative(),
   updatedAtMs: z.number().int().nonnegative(),
   deletedAtMs: z.number().int().nonnegative().nullable().optional().default(null),
 });
@@ -268,6 +295,13 @@ export const SyncMutationInputSchema = z.discriminatedUnion('entityType', [
     op: z.literal('UPSERT').default('UPSERT'),
     baseUpdatedAtMs: z.number().int().nonnegative(),
     payload: DeadlinePayloadSchema,
+  }),
+  z.object({
+    clientMutationId: z.string().uuid(),
+    entityType: z.literal('schedule_block'),
+    op: SyncOpSchema,
+    baseUpdatedAtMs: z.number().int().nonnegative(),
+    payload: ScheduleBlockPayloadSchema,
   }),
 ]);
 

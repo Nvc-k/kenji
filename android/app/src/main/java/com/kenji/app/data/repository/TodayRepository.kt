@@ -13,7 +13,10 @@ import com.kenji.app.data.local.entity.DailyStateEntity
 import com.kenji.app.data.local.entity.DeadlineEntity
 import com.kenji.app.data.local.entity.LangBlockCompletionEntity
 import com.kenji.app.data.local.entity.LangConfigEntity
+import com.kenji.app.data.local.entity.ScheduleBlockEntity
 import com.kenji.app.data.local.entity.StudySessionEntity
+import com.kenji.domain.engine.StreakEvaluation
+import com.kenji.domain.engine.TodaySchedulePlanner
 import com.kenji.domain.model.AnkiBrakeState
 import com.kenji.domain.model.ChapterId
 import com.kenji.domain.model.DayMode
@@ -32,6 +35,7 @@ import com.kenji.domain.sync.DailyStatePayload
 import com.kenji.domain.sync.DeadlinePayload
 import com.kenji.domain.sync.LangBlockPayload
 import com.kenji.domain.sync.LangConfigPayload
+import com.kenji.domain.sync.ScheduleBlockPayload
 import com.kenji.domain.sync.StudySessionPayload
 import com.kenji.domain.sync.SyncMutationInput
 import com.kenji.domain.sync.SyncOp
@@ -39,6 +43,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.time.Instant
 import java.util.UUID
 
 class TodayRepository(
@@ -75,6 +80,9 @@ class TodayRepository(
 
     fun observeDeadlines(): Flow<List<DeadlineEntity>> =
         db.deadlineDao().observeAll()
+
+    fun observeScheduleBlocks(): Flow<List<ScheduleBlockEntity>> =
+        db.scheduleBlockDao().observeAll()
 
     suspend fun ensureDailyState(date: IstDate = clock.todayIst()): DailyStateEntity {
         return db.withTransaction {
@@ -215,13 +223,18 @@ class TodayRepository(
         chapterId: ChapterId?,
         kind: SessionKind,
         durationSec: Int,
-        penVerified: Boolean
+        penVerified: Boolean,
+        modeTag: DayMode = DayMode.NORMAL,
+        customLabel: String? = null,
+        note: String = "",
+        scheduledBlockId: String? = null
     ): StudySessionEntity {
         require(durationSec >= 0) { "durationSec must be non-negative" }
         val todayIst = clock.todayIst()
         return db.withTransaction {
             ensureDailyState(date)
             val nowMs = clock.nowEpochMs()
+            val hourIst = Instant.ofEpochMilli(nowMs).atZone(IstDate.IST_ZONE).hour
             val entity = StudySessionEntity(
                 id = UUID.randomUUID().toString(),
                 date = date.iso,
@@ -231,6 +244,12 @@ class TodayRepository(
                 mode = kind.name,
                 durationSec = durationSec,
                 penVerified = penVerified,
+                loggedAtMs = nowMs,
+                loggedHourIst = hourIst,
+                modeTag = modeTag.name,
+                customLabel = customLabel?.takeIf { it.isNotBlank() },
+                note = note.trim(),
+                scheduledBlockId = scheduledBlockId,
                 createdAtMs = nowMs,
                 updatedAtMs = nowMs,
                 deletedAtMs = null
@@ -388,6 +407,134 @@ class TodayRepository(
         return streak
     }
 
+    suspend fun computeStreakEvaluation(todayIst: IstDate, hourIst: Int): StreakEvaluation {
+        val fromDate = todayIst.plusDays(-90)
+        val sessions = db.studySessionDao().getRange(fromDate.iso, todayIst.iso)
+            .filter { it.deletedAtMs == null }
+        val anki = db.ankiDailySnapshotDao().getRange(fromDate.iso, todayIst.iso)
+        val dailyStates = db.dailyStateDao().getRange(fromDate.iso, todayIst.iso)
+
+        val activeDates = mutableSetOf<IstDate>()
+        val restDates = mutableSetOf<IstDate>()
+
+        for (s in sessions) {
+            val d = IstDate(s.date)
+            if (s.durationSec >= 120) {
+                activeDates += d
+            } else if (s.modeTag == DayMode.REST.name) {
+                restDates += d
+            }
+        }
+        for (a in anki) {
+            if (a.durationSec >= 120 || a.reviewCount > 0) {
+                activeDates += IstDate(a.date)
+            }
+        }
+        for (ds in dailyStates) {
+            if (ds.dayMode == DayMode.REST.name) {
+                restDates += IstDate(ds.date)
+            }
+        }
+
+        return TodaySchedulePlanner.computeStreak(
+            today = todayIst,
+            hourIst = hourIst,
+            activeDates = activeDates,
+            restDates = restDates
+        )
+    }
+
+    suspend fun upsertScheduleBlock(block: ScheduleBlockEntity) {
+        db.withTransaction {
+            val nowMs = clock.nowEpochMs()
+            val existing = db.scheduleBlockDao().getById(block.id)
+            val updated = block.copy(updatedAtMs = nowMs, deletedAtMs = null)
+            db.scheduleBlockDao().upsert(updated)
+            outboxEnqueuer.enqueue(
+                entityType = "schedule_block",
+                entityId = updated.id,
+                mutation = SyncMutationInput.ScheduleBlockMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.UPSERT,
+                    baseUpdatedAtMs = existing?.updatedAtMs ?: 0L,
+                    payload = updated.toPayload()
+                ),
+                createdAtMs = nowMs
+            )
+        }
+    }
+
+    suspend fun toggleScheduleBlock(blockId: String, enabled: Boolean) {
+        db.withTransaction {
+            val existing = db.scheduleBlockDao().getById(blockId) ?: return@withTransaction
+            val nowMs = clock.nowEpochMs()
+            val updated = existing.copy(isEnabled = enabled, updatedAtMs = nowMs)
+            db.scheduleBlockDao().upsert(updated)
+            outboxEnqueuer.enqueue(
+                entityType = "schedule_block",
+                entityId = updated.id,
+                mutation = SyncMutationInput.ScheduleBlockMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.UPSERT,
+                    baseUpdatedAtMs = existing.updatedAtMs,
+                    payload = updated.toPayload()
+                ),
+                createdAtMs = nowMs
+            )
+        }
+    }
+
+    suspend fun moveScheduleBlock(blockId: String, moveUp: Boolean) {
+        db.withTransaction {
+            val all = db.scheduleBlockDao().getAll().toMutableList()
+            val idx = all.indexOfFirst { it.id == blockId }
+            if (idx == -1) return@withTransaction
+            val swapIdx = if (moveUp) idx - 1 else idx + 1
+            if (swapIdx !in all.indices) return@withTransaction
+
+            val nowMs = clock.nowEpochMs()
+            val current = all[idx]
+            val target = all[swapIdx]
+            val updatedCurrent = current.copy(sortOrder = target.sortOrder, updatedAtMs = nowMs)
+            val updatedTarget = target.copy(sortOrder = current.sortOrder, updatedAtMs = nowMs)
+
+            db.scheduleBlockDao().upsertAll(listOf(updatedCurrent, updatedTarget))
+            for ((prev, next) in listOf(current to updatedCurrent, target to updatedTarget)) {
+                outboxEnqueuer.enqueue(
+                    entityType = "schedule_block",
+                    entityId = next.id,
+                    mutation = SyncMutationInput.ScheduleBlockMutation(
+                        clientMutationId = UUID.randomUUID().toString(),
+                        op = SyncOp.UPSERT,
+                        baseUpdatedAtMs = prev.updatedAtMs,
+                        payload = next.toPayload()
+                    ),
+                    createdAtMs = nowMs
+                )
+            }
+        }
+    }
+
+    suspend fun deleteScheduleBlock(blockId: String) {
+        db.withTransaction {
+            val existing = db.scheduleBlockDao().getById(blockId) ?: return@withTransaction
+            val nowMs = clock.nowEpochMs()
+            val deleted = existing.copy(updatedAtMs = nowMs, deletedAtMs = nowMs)
+            db.scheduleBlockDao().upsert(deleted)
+            outboxEnqueuer.enqueue(
+                entityType = "schedule_block",
+                entityId = deleted.id,
+                mutation = SyncMutationInput.ScheduleBlockMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.DELETE,
+                    baseUpdatedAtMs = existing.updatedAtMs,
+                    payload = deleted.toPayload()
+                ),
+                createdAtMs = nowMs
+            )
+        }
+    }
+
     suspend fun logManualAnki(
         date: IstDate,
         deckName: String,
@@ -542,7 +689,28 @@ private fun StudySessionEntity.toPayload() = StudySessionPayload(
     mode = SessionKind.valueOf(mode),
     durationSec = durationSec,
     penVerified = penVerified,
+    loggedAtMs = loggedAtMs,
+    loggedHourIst = loggedHourIst,
+    modeTag = runCatching { DayMode.valueOf(modeTag) }.getOrDefault(DayMode.NORMAL),
+    customLabel = customLabel,
+    note = note,
+    scheduledBlockId = scheduledBlockId,
     createdAtMs = createdAtMs,
+    updatedAtMs = updatedAtMs,
+    deletedAtMs = deletedAtMs
+)
+
+private fun ScheduleBlockEntity.toPayload() = ScheduleBlockPayload(
+    id = id,
+    window = window,
+    startTimeIst = startTimeIst,
+    title = title,
+    pillar = Pillar.valueOf(pillar),
+    defaultKind = SessionKind.valueOf(defaultKind),
+    targetMin = targetMin,
+    daysMask = daysMask,
+    isEnabled = isEnabled,
+    sortOrder = sortOrder,
     updatedAtMs = updatedAtMs,
     deletedAtMs = deletedAtMs
 )

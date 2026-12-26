@@ -28,7 +28,7 @@ data class DailyPillarAggregateView(
             date,
             subject_id,
             SUM(CASE WHEN mode = 'VIDEO' THEN duration_sec ELSE 0 END) AS video_sec,
-            SUM(CASE WHEN mode = 'SOLVE' THEN duration_sec ELSE 0 END) AS solve_sec
+            SUM(CASE WHEN mode IN ('SOLVE', 'SOLVE_PEN') THEN duration_sec ELSE 0 END) AS solve_sec
         FROM study_sessions
         WHERE deleted_at_ms IS NULL AND pillar = 'CBSE' AND subject_id IS NOT NULL
         GROUP BY date, subject_id

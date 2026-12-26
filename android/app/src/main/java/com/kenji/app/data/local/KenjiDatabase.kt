@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.kenji.app.data.local.dao.AnkiDailySnapshotDao
 import com.kenji.app.data.local.dao.CbseChapterDao
@@ -15,6 +16,7 @@ import com.kenji.app.data.local.dao.LangBlockCompletionDao
 import com.kenji.app.data.local.dao.LangConfigDao
 import com.kenji.app.data.local.dao.MockExamDao
 import com.kenji.app.data.local.dao.ProgressDao
+import com.kenji.app.data.local.dao.ScheduleBlockDao
 import com.kenji.app.data.local.dao.StudySessionDao
 import com.kenji.app.data.local.dao.SyncConflictLogDao
 import com.kenji.app.data.local.dao.SyncOutboxDao
@@ -27,6 +29,7 @@ import com.kenji.app.data.local.entity.ErrorEntryEntity
 import com.kenji.app.data.local.entity.LangBlockCompletionEntity
 import com.kenji.app.data.local.entity.LangConfigEntity
 import com.kenji.app.data.local.entity.MockExamEntity
+import com.kenji.app.data.local.entity.ScheduleBlockEntity
 import com.kenji.app.data.local.entity.StudySessionEntity
 import com.kenji.app.data.local.entity.SyncConflictLogEntity
 import com.kenji.app.data.local.entity.SyncOutboxEntity
@@ -46,6 +49,7 @@ import com.kenji.domain.model.IstClock
         LangConfigEntity::class,
         LangBlockCompletionEntity::class,
         DeadlineEntity::class,
+        ScheduleBlockEntity::class,
         SyncOutboxEntity::class,
         SyncConflictLogEntity::class
     ],
@@ -53,7 +57,7 @@ import com.kenji.domain.model.IstClock
         DailyPillarAggregateView::class,
         DailySubjectPenScreenView::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class KenjiDatabase : RoomDatabase() {
@@ -68,11 +72,44 @@ abstract class KenjiDatabase : RoomDatabase() {
     abstract fun langBlockCompletionDao(): LangBlockCompletionDao
     abstract fun deadlineDao(): DeadlineDao
     abstract fun progressDao(): ProgressDao
+    abstract fun scheduleBlockDao(): ScheduleBlockDao
     abstract fun syncOutboxDao(): SyncOutboxDao
     abstract fun syncConflictLogDao(): SyncConflictLogDao
 
     companion object {
         const val DATABASE_NAME = "kenji_v2.db"
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE study_sessions ADD COLUMN logged_at_ms INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE study_sessions ADD COLUMN logged_hour_ist INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE study_sessions ADD COLUMN mode_tag TEXT NOT NULL DEFAULT 'NORMAL'")
+                db.execSQL("ALTER TABLE study_sessions ADD COLUMN custom_label TEXT")
+                db.execSQL("ALTER TABLE study_sessions ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE study_sessions ADD COLUMN scheduled_block_id TEXT")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS schedule_blocks (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        window TEXT NOT NULL,
+                        start_time_ist TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        pillar TEXT NOT NULL,
+                        default_kind TEXT NOT NULL,
+                        target_min INTEGER NOT NULL,
+                        days_mask TEXT NOT NULL,
+                        is_enabled INTEGER NOT NULL,
+                        sort_order INTEGER NOT NULL,
+                        updated_at_ms INTEGER NOT NULL,
+                        deleted_at_ms INTEGER
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_schedule_blocks_order ON schedule_blocks (sort_order)")
+                DatabaseSeeder.seedScheduleBlocks(db, System.currentTimeMillis())
+            }
+        }
 
         fun create(context: Context, clock: IstClock): KenjiDatabase {
             return Room.databaseBuilder(
@@ -81,6 +118,7 @@ abstract class KenjiDatabase : RoomDatabase() {
                 DATABASE_NAME
             )
                 // Zero fallbackToDestructiveMigration(): every future schema change requires an explicit Migration(n, n+1).
+                .addMigrations(MIGRATION_1_2)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

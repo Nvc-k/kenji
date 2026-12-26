@@ -3,7 +3,9 @@ package com.kenji.domain.engine
 import com.kenji.domain.model.DayMode
 import com.kenji.domain.model.IstDate
 import com.kenji.domain.model.LanguagePhase
+import com.kenji.domain.model.Pillar
 import com.kenji.domain.model.ScheduleTier
+import com.kenji.domain.model.SessionKind
 import com.kenji.domain.model.StudyPhase
 import java.time.Duration
 import java.time.Instant
@@ -26,9 +28,27 @@ enum class TodayBlockKind(val key: String, val defaultWindow: IstWindow) {
     REST_DAY("rest_day", IstWindow.MORNING)
 }
 
-data class TodayScheduleBlock(
-    val kind: TodayBlockKind,
+data class ScheduleBlock(
+    val id: String,
+    val window: IstWindow,
+    val startTimeIst: String,
     val title: String,
+    val pillar: Pillar,
+    val defaultKind: SessionKind,
+    val targetMin: Int,
+    val daysMask: String,
+    val isEnabled: Boolean,
+    val sortOrder: Int
+)
+
+data class TodayScheduleBlock(
+    val id: String = "",
+    val kind: TodayBlockKind,
+    val window: IstWindow = kind.defaultWindow,
+    val startTimeIst: String = "",
+    val title: String,
+    val pillar: Pillar = Pillar.CBSE,
+    val defaultKind: SessionKind = SessionKind.SOLVE_PEN,
     val targetSec: Int,
     val loggedSec: Int,
     val isCompleted: Boolean
@@ -48,10 +68,18 @@ enum class StreakStatus {
     AT_RISK
 }
 
+data class StreakDayDot(
+    val date: IstDate,
+    val isActive: Boolean,
+    val isRest: Boolean = false
+)
+
 data class StreakEvaluation(
     val status: StreakStatus,
     val streakDays: Int,
-    val microCopy: String
+    val longestStreakDays: Int = streakDays,
+    val last7Days: List<StreakDayDot> = emptyList(),
+    val microCopy: String = "${streakDays}d"
 )
 
 /**
@@ -95,11 +123,26 @@ object TodaySchedulePlanner {
         ankiDueCount: Int,
         immersionLoggedSec: Int,
         loggedBlocks: Set<String> = emptySet(),
-        dismissedKeys: Set<String> = emptySet()
+        dismissedKeys: Set<String> = emptySet(),
+        scheduleBlocks: List<ScheduleBlock> = emptyList(),
+        loggedSecByBlockId: Map<String, Int> = emptyMap()
     ): TodaySchedulePlan {
         val window = windowFor(timeIst)
         val targets = StudyCurriculumDefaults.calculateDailyTargets(dayMode, tier, dateIst)
         val modeHint = modeMicroHint(dayMode, tier, targets)
+
+        if (scheduleBlocks.isNotEmpty()) {
+            return planFromScheduleBlocks(
+                timeIst = timeIst,
+                dateIst = dateIst,
+                window = window,
+                scheduleBlocks = scheduleBlocks,
+                loggedBlocks = loggedBlocks,
+                dismissedKeys = dismissedKeys,
+                loggedSecByBlockId = loggedSecByBlockId,
+                modeHint = modeHint
+            )
+        }
 
         return when (dayMode) {
             DayMode.REST -> TodaySchedulePlan(
@@ -219,6 +262,167 @@ object TodaySchedulePlanner {
         }
     }
 
+    private fun planFromScheduleBlocks(
+        timeIst: LocalTime,
+        dateIst: IstDate,
+        window: IstWindow,
+        scheduleBlocks: List<ScheduleBlock>,
+        loggedBlocks: Set<String>,
+        dismissedKeys: Set<String>,
+        loggedSecByBlockId: Map<String, Int>,
+        modeHint: String
+    ): TodaySchedulePlan {
+        val activeBlocks = scheduleBlocks
+            .filter { it.isEnabled && matchesDaysMask(it.daysMask, dateIst) }
+            .sortedWith(compareBy<ScheduleBlock> { it.sortOrder }.thenBy { it.startTimeIst })
+
+        if (activeBlocks.isEmpty()) {
+            return TodaySchedulePlan(
+                window = window,
+                primaryFocus = TodayScheduleBlock(
+                    id = "fallback_cbse",
+                    kind = TodayBlockKind.MIDDAY_CBSE,
+                    window = window,
+                    startTimeIst = "%02d:00".format(timeIst.hour),
+                    title = "Open Study Block",
+                    pillar = Pillar.CBSE,
+                    defaultKind = SessionKind.SOLVE_PEN,
+                    targetSec = 3600,
+                    loggedSec = 0,
+                    isCompleted = false
+                ),
+                waitingBlocks = emptyList(),
+                modeMicroHint = modeHint
+            )
+        }
+
+        val todayBlocks = activeBlocks.map { block ->
+            val targetSec = block.targetMin.coerceAtLeast(0) * 60
+            val rawLogged = loggedSecByBlockId[block.id] ?: 0
+            val loggedSec = if (rawLogged == 0 && block.id in loggedBlocks) targetSec else rawLogged
+            val isCompleted = block.id in loggedBlocks ||
+                (targetSec > 0 && loggedSec >= (targetSec * 8) / 10) ||
+                (targetSec == 0 && loggedSec > 0)
+            TodayScheduleBlock(
+                id = block.id,
+                kind = inferBlockKind(block),
+                window = block.window,
+                startTimeIst = block.startTimeIst,
+                title = block.title,
+                pillar = block.pillar,
+                defaultKind = block.defaultKind,
+                targetSec = targetSec,
+                loggedSec = loggedSec,
+                isCompleted = isCompleted
+            )
+        }
+
+        val currentWindowIncomplete = todayBlocks.firstOrNull { it.window == window && !it.isCompleted }
+        val primary = currentWindowIncomplete
+            ?: todayBlocks.firstOrNull { !it.isCompleted }
+            ?: todayBlocks.lastOrNull { it.window == window }
+            ?: todayBlocks.last()
+
+        val earlierWindows = when {
+            window == IstWindow.MIDDAY -> setOf(IstWindow.MORNING)
+            window == IstWindow.EVENING -> setOf(IstWindow.MORNING, IstWindow.MIDDAY)
+            window == IstWindow.NIGHT && timeIst.hour >= 21 -> setOf(
+                IstWindow.MORNING,
+                IstWindow.MIDDAY,
+                IstWindow.EVENING
+            )
+            else -> emptySet()
+        }
+
+        val waiting = todayBlocks.filter { block ->
+            block.window in earlierWindows && !block.isCompleted && block.id !in dismissedKeys
+        }
+
+        return TodaySchedulePlan(
+            window = window,
+            primaryFocus = primary,
+            waitingBlocks = waiting,
+            modeMicroHint = modeHint
+        )
+    }
+
+    private fun matchesDaysMask(daysMask: String, dateIst: IstDate): Boolean = when (daysMask.uppercase()) {
+        "WEEKEND" -> dateIst.isWeekend()
+        "WEEKDAY" -> !dateIst.isWeekend()
+        else -> true
+    }
+
+    private fun inferBlockKind(block: ScheduleBlock): TodayBlockKind = when {
+        block.defaultKind == SessionKind.ANKI && block.window == IstWindow.NIGHT -> TodayBlockKind.NIGHT_ANKI_WRAP
+        block.defaultKind == SessionKind.ANKI -> TodayBlockKind.MORNING_ANKI
+        block.pillar == Pillar.CBSE -> TodayBlockKind.MIDDAY_CBSE
+        else -> TodayBlockKind.EVENING_IMMERSION
+    }
+
+    fun computeStreak(
+        today: IstDate,
+        hourIst: Int,
+        activeDates: Set<IstDate>,
+        restDates: Set<IstDate> = emptySet()
+    ): StreakEvaluation {
+        val qualifyingDates = activeDates + restDates
+        val currentStreak = computeCurrentStreak(today, qualifyingDates)
+        val longestStreak = maxOf(currentStreak, computeLongestStreak(qualifyingDates))
+        val last7Days = (0..6).map { offset ->
+            val date = today.plusDays((offset - 6).toLong())
+            val isRestOnly = date in restDates && date !in activeDates
+            StreakDayDot(
+                date = date,
+                isActive = date in qualifyingDates,
+                isRest = isRestOnly
+            )
+        }
+        val status = when {
+            today in activeDates -> StreakStatus.LIT
+            today in restDates -> StreakStatus.PROTECTED
+            hourIst >= 20 -> StreakStatus.AT_RISK
+            else -> StreakStatus.UNLIT
+        }
+        return StreakEvaluation(
+            status = status,
+            streakDays = currentStreak,
+            longestStreakDays = longestStreak,
+            last7Days = last7Days,
+            microCopy = "${currentStreak}d"
+        )
+    }
+
+    private fun computeCurrentStreak(today: IstDate, qualifyingDates: Set<IstDate>): Int {
+        if (qualifyingDates.isEmpty()) return 0
+        var cursor = when {
+            today in qualifyingDates -> today
+            today.plusDays(-1) in qualifyingDates -> today.plusDays(-1)
+            else -> return 0
+        }
+        var count = 0
+        while (cursor in qualifyingDates) {
+            count++
+            cursor = cursor.plusDays(-1)
+        }
+        return count
+    }
+
+    private fun computeLongestStreak(qualifyingDates: Set<IstDate>): Int {
+        if (qualifyingDates.isEmpty()) return 0
+        val sorted = qualifyingDates.sorted()
+        var best = 1
+        var run = 1
+        for (i in 1 until sorted.size) {
+            if (sorted[i - 1].daysBetween(sorted[i]) == 1L) {
+                run++
+                if (run > best) best = run
+            } else {
+                run = 1
+            }
+        }
+        return best
+    }
+
     fun evaluateStreak(
         streakDays: Int,
         hourIst: Int,
@@ -230,27 +434,27 @@ object TodaySchedulePlanner {
             hasActivityToday -> StreakEvaluation(
                 status = StreakStatus.LIT,
                 streakDays = streakDays,
-                microCopy = "${streakDays}d · Today locked in"
+                microCopy = "${streakDays}d"
             )
             dayMode == DayMode.REST -> StreakEvaluation(
                 status = StreakStatus.PROTECTED,
                 streakDays = streakDays,
-                microCopy = "${streakDays}d · Protected (Rest)"
+                microCopy = "${streakDays}d · Protected"
             )
             dayMode == DayMode.FLOOR && ankiDurationSecToday >= 120 -> StreakEvaluation(
                 status = StreakStatus.PROTECTED,
                 streakDays = streakDays,
-                microCopy = "${streakDays}d · Protected (Floor)"
+                microCopy = "${streakDays}d · Protected"
             )
             hourIst >= 20 -> StreakEvaluation(
                 status = StreakStatus.AT_RISK,
                 streakDays = streakDays,
-                microCopy = "${streakDays}d · 2m Floor keeps it alive"
+                microCopy = "${streakDays}d"
             )
             else -> StreakEvaluation(
                 status = StreakStatus.UNLIT,
                 streakDays = streakDays,
-                microCopy = "${streakDays}d · Log 1 block to keep going"
+                microCopy = "${streakDays}d"
             )
         }
     }

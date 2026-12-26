@@ -19,6 +19,7 @@ export const ALL_ENTITY_TABLES: readonly TableSpec[] = [
   { tableName: 'lang_config', entityType: 'lang_config', idColumn: 'id' },
   { tableName: 'lang_block_completions', entityType: 'lang_block', idColumn: 'id' },
   { tableName: 'deadlines', entityType: 'deadline', idColumn: 'id' },
+  { tableName: 'schedule_blocks', entityType: 'schedule_block', idColumn: 'id' },
 ] as const;
 
 export function getEntityId(mutation: SyncMutationInput): string {
@@ -53,7 +54,28 @@ export function dbRowToPayload(entityType: EntityType, row: Record<string, unkno
         mode: row.mode,
         durationSec: Number(row.duration_sec),
         penVerified: Boolean(row.pen_verified),
+        loggedAtMs: Number(row.logged_at_ms ?? 0),
+        loggedHourIst: Number(row.logged_hour_ist ?? 0),
+        modeTag: row.mode_tag ?? 'NORMAL',
+        customLabel: row.custom_label ?? null,
+        note: row.note ?? '',
+        scheduledBlockId: row.scheduled_block_id ?? null,
         createdAtMs: Number(row.created_at_ms),
+        updatedAtMs: Number(row.updated_at_ms),
+        deletedAtMs: row.deleted_at_ms !== null && row.deleted_at_ms !== undefined ? Number(row.deleted_at_ms) : null,
+      };
+    case 'schedule_block':
+      return {
+        id: row.id,
+        window: row.window,
+        startTimeIst: row.start_time_ist,
+        title: row.title,
+        pillar: row.pillar,
+        defaultKind: row.default_kind,
+        targetMin: Number(row.target_min),
+        daysMask: row.days_mask,
+        isEnabled: Boolean(row.is_enabled),
+        sortOrder: Number(row.sort_order),
         updatedAtMs: Number(row.updated_at_ms),
         deletedAtMs: row.deleted_at_ms !== null && row.deleted_at_ms !== undefined ? Number(row.deleted_at_ms) : null,
       };

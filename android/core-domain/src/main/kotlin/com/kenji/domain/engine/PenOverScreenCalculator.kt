@@ -44,7 +44,7 @@ class PenOverScreenCalculator {
             if (session.date == date && session.pillar == Pillar.CBSE && session.subjectId == subjectId) {
                 when (session.kind) {
                     SessionKind.VIDEO -> videoSec += session.durationSec
-                    SessionKind.SOLVE -> solveSec += session.durationSec
+                    SessionKind.SOLVE, SessionKind.SOLVE_PEN -> solveSec += session.durationSec
                     else -> Unit
                 }
             }

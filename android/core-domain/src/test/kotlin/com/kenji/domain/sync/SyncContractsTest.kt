@@ -44,10 +44,35 @@ class SyncContractsTest {
                         pillar = Pillar.CBSE,
                         subjectId = "041",
                         chapterId = "041-matrices",
-                        mode = SessionKind.SOLVE,
+                        mode = SessionKind.SOLVE_PEN,
                         durationSec = 2400,
                         penVerified = true,
+                        loggedAtMs = 1700000001000L,
+                        loggedHourIst = 14,
+                        modeTag = DayMode.NORMAL,
+                        customLabel = null,
+                        note = "Matrices ex 3.2",
+                        scheduledBlockId = "sched_midday_cbse",
                         createdAtMs = 1700000001000L,
+                        updatedAtMs = 1700000005000L,
+                        deletedAtMs = null
+                    )
+                ),
+                SyncMutationInput.ScheduleBlockMutation(
+                    clientMutationId = "33333333-3333-4333-8333-333333333333",
+                    op = SyncOp.UPSERT,
+                    baseUpdatedAtMs = 0L,
+                    payload = ScheduleBlockPayload(
+                        id = "sched_midday_cbse",
+                        window = "MIDDAY",
+                        startTimeIst = "11:00",
+                        title = "CBSE Core (Pen > Screen)",
+                        pillar = Pillar.CBSE,
+                        defaultKind = SessionKind.SOLVE_PEN,
+                        targetMin = 80,
+                        daysMask = "ALL",
+                        isEnabled = true,
+                        sortOrder = 30,
                         updatedAtMs = 1700000005000L,
                         deletedAtMs = null
                     )

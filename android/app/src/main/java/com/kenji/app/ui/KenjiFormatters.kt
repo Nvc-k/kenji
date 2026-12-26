@@ -6,7 +6,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 object KenjiFormatters {
-    private val headerDateFormatter = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)
+    private val headerDateFormatter = DateTimeFormatter.ofPattern("dd · yyyy · MMM", Locale.ENGLISH)
 
     fun formatHeaderDate(date: IstDate): String = runCatching {
         LocalDate.parse(date.iso).format(headerDateFormatter)
