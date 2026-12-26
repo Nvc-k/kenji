@@ -304,6 +304,7 @@ fun KenjiAppShell(
                                 onRefreshHealth = settingsViewModel::refreshHealth,
                                 onDismissConflict = settingsViewModel::dismissConflict,
                                 onClearConflicts = settingsViewModel::clearAllConflicts,
+                                onClearLoggedData = settingsViewModel::clearAllLoggedData,
                                 onOpenIntent = { intent -> context.startActivity(intent) },
                                 notificationSettingsIntent = settingsViewModel::notificationSettingsIntent,
                                 exactAlarmSettingsIntent = settingsViewModel::exactAlarmSettingsIntent,

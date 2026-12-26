@@ -72,6 +72,7 @@ fun SettingsScreen(
     onRefreshHealth: () -> Unit,
     onDismissConflict: (String) -> Unit,
     onClearConflicts: () -> Unit,
+    onClearLoggedData: () -> Unit = {},
     onOpenIntent: (Intent) -> Unit,
     notificationSettingsIntent: () -> Intent,
     exactAlarmSettingsIntent: () -> Intent,
@@ -338,6 +339,61 @@ fun SettingsScreen(
                         style = KenjiTypographyMono.copy(color = KenjiColors.Danger)
                     )
                     AppUpdateUiState.Idle -> Unit
+                }
+            }
+        }
+
+        item(key = "data_reset", contentType = "card") {
+            var confirmClear by remember { mutableStateOf(false) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .opaqueGlassCard(cornerRadius = 18.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "LOCAL DATA",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = KenjiColors.Muted,
+                        letterSpacing = 0.6.sp
+                    )
+                )
+                if (!confirmClear) {
+                    LiquidButton(
+                        onClick = { confirmClear = true },
+                        style = LiquidButtonStyle.DANGER,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Clear All Logged Data")
+                    }
+                } else {
+                    Text(
+                        text = "Delete all logged sessions, Anki snapshots, and daily state on this device?",
+                        style = MaterialTheme.typography.bodySmall.copy(color = KenjiColors.Secondary)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LiquidButton(
+                            onClick = { confirmClear = false },
+                            style = LiquidButtonStyle.SECONDARY,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Cancel")
+                        }
+                        LiquidButton(
+                            onClick = {
+                                confirmClear = false
+                                onClearLoggedData()
+                            },
+                            style = LiquidButtonStyle.DANGER,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Confirm Clear")
+                        }
+                    }
                 }
             }
         }

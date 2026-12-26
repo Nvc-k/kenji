@@ -271,6 +271,26 @@ class SettingsViewModel(
         }
     }
 
+    fun clearAllLoggedData() {
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                database.runInTransaction {
+                    val db = database.openHelper.writableDatabase
+                    db.execSQL("DELETE FROM study_sessions")
+                    db.execSQL("DELETE FROM anki_daily_snapshots")
+                    db.execSQL("DELETE FROM daily_state")
+                    db.execSQL("DELETE FROM lang_block_completions")
+                    db.execSQL(
+                        "DELETE FROM sync_outbox WHERE entity_type IN ('study_session', 'anki_snapshot', 'daily_state', 'lang_block')"
+                    )
+                }
+                settingsDataStore.clearActiveTimer()
+                database.invalidationTracker.refreshVersionsAsync()
+            }
+            opsState.update { it.copy(syncMessage = "Cleared all logged sessions & snapshots") }
+        }
+    }
+
     fun notificationSettingsIntent(): Intent = healthChecker.notificationSettingsIntent()
     fun exactAlarmSettingsIntent(): Intent = healthChecker.exactAlarmSettingsIntent()
     fun batteryOptimizationIntent(): Intent = healthChecker.batteryOptimizationIntent()

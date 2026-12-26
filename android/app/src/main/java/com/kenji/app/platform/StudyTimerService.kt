@@ -38,7 +38,7 @@ class StudyTimerService : Service() {
                 val startedAtMs = container.clock.nowEpochMs()
                 val startDateIst = container.clock.todayIst().iso
 
-                val notification = buildNotification(label, startedAtMs)
+                val notification = buildNotification(label, note, startedAtMs)
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                         startForeground(
@@ -77,7 +77,7 @@ class StudyTimerService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun buildNotification(label: String, startedAtMs: Long): Notification {
+    private fun buildNotification(label: String, note: String, startedAtMs: Long): Notification {
         val tapIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -100,12 +100,14 @@ class StudyTimerService : Service() {
 
         return NotificationCompat.Builder(this, KenjiApplication.CHANNEL_TIMER)
             .setSmallIcon(R.drawable.ic_stat_kenji)
-            .setContentTitle("Kenji Timer · $label")
-            .setContentText("Session active (attributed to start IST date)")
+            .setContentTitle("Kenji · Timer")
+            .setContentText(note.trim().ifBlank { label })
             .setUsesChronometer(true)
             .setWhen(startedAtMs)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(tapPending)
             .addAction(0, "Stop", stopPending)
