@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kenji.app.data.anki.AnkiDeckMapper
+import com.kenji.app.data.anki.AnkiLiveSummary
 import com.kenji.app.data.anki.AnkiReadResult
 import com.kenji.app.data.local.SettingsDataStore
 import com.kenji.app.data.local.entity.AnkiDailySnapshotEntity
@@ -23,8 +25,14 @@ import com.kenji.domain.engine.DailyTargets
 import com.kenji.domain.engine.DeadlineCalculator
 import com.kenji.domain.engine.PenOverScreenCalculator
 import com.kenji.domain.engine.PenOverScreenSummary
+import com.kenji.domain.engine.StreakEvaluation
+import com.kenji.domain.engine.StreakStatus
 import com.kenji.domain.engine.StudyCurriculumDefaults
 import com.kenji.domain.engine.StudySessionRecord
+import com.kenji.domain.engine.TodayBlockKind
+import com.kenji.domain.engine.TodayScheduleBlock
+import com.kenji.domain.engine.TodaySchedulePlan
+import com.kenji.domain.engine.TodaySchedulePlanner
 import com.kenji.domain.model.AnkiBrakeState
 import com.kenji.domain.model.ChapterId
 import com.kenji.domain.model.ChapterStatus
@@ -39,14 +47,18 @@ import com.kenji.domain.model.ScheduleTier
 import com.kenji.domain.model.SessionKind
 import com.kenji.domain.model.StudyPhase
 import com.kenji.domain.model.SubjectId
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalTime
 
 data class TierBlockTemplate(
     val key: String,
@@ -63,6 +75,7 @@ data class ActiveDeadlineBanner(
 
 data class TodayUiState(
     val todayIst: IstDate,
+    val isLoading: Boolean = false,
     val dayMode: DayMode = DayMode.NORMAL,
     val activeTier: ScheduleTier = ScheduleTier.TIER_2_PRE_JOB,
     val studyPhase: StudyPhase = StudyPhase.BASE_MATH_A,
@@ -87,13 +100,37 @@ data class TodayUiState(
     val ankiTotalReviews: Int = 0,
     val ankiTotalNewCards: Int = 0,
     val ankiReadResult: AnkiReadResult? = null,
+    val ankiLiveSummary: AnkiLiveSummary = AnkiLiveSummary(
+        decks = emptyList(),
+        totalDueCount = 0,
+        totalNewCount = 0,
+        readResult = null
+    ),
     val brakeState: AnkiBrakeState = AnkiBrakeState.NORMAL_CARDS,
     val comebackRemainingDays: Int = 0,
     val langBlocks: List<LangBlockCompletionEntity> = emptyList(),
     val tierBlockTemplates: List<TierBlockTemplate> = emptyList(),
     val activeDeadlines: List<ActiveDeadlineBanner> = emptyList(),
     val errorsDueCount: Int = 0,
+    val schedulePlan: TodaySchedulePlan = TodaySchedulePlanner.plan(
+        timeIst = LocalTime.of(12, 0),
+        dateIst = IstDate("2027-01-01"),
+        dayMode = DayMode.NORMAL,
+        tier = ScheduleTier.TIER_2_PRE_JOB,
+        languagePhase = LanguagePhase.KO_P1,
+        studyPhase = StudyPhase.BASE_MATH_A,
+        cbseLoggedSec = 0,
+        ankiLoggedSec = 0,
+        ankiDueCount = 0,
+        immersionLoggedSec = 0
+    ),
+    val streakEvaluation: StreakEvaluation = StreakEvaluation(
+        status = StreakStatus.UNLIT,
+        streakDays = 0,
+        microCopy = "0d · Log 1 block to keep going"
+    ),
     val timerRunning: Boolean = false,
+    val timerStartedAtMs: Long? = null,
     val timerElapsedSec: Int = 0,
     val timerKind: SessionKind = SessionKind.SOLVE,
     val timerSubjectId: String? = null,
@@ -105,6 +142,7 @@ data class TodayUiState(
         get() = brakeState == AnkiBrakeState.NEW_CARDS_LOCKED || comebackRemainingDays > 0
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModel(
     private val appContext: Context,
     private val todayRepository: TodayRepository,
@@ -116,53 +154,80 @@ class TodayViewModel(
     private val clock: IstClock
 ) : ViewModel() {
 
-    private val todayIst: IstDate = clock.todayIst()
-    private val transientState = MutableStateFlow(TransientTodayState(timerTickEpochMs = clock.nowEpochMs()))
+    private val todayIstFlow = MutableStateFlow(clock.todayIst())
+    private val istClockTick = MutableStateFlow(clock.nowEpochMs())
+    private val priorStreakDaysFlow = MutableStateFlow(0)
+    private val transientState = MutableStateFlow(TransientTodayState())
 
     private data class TransientTodayState(
         val ankiReadResult: AnkiReadResult? = null,
-        val timerTickEpochMs: Long = 0L,
         val statusMessage: String? = null
     )
 
     init {
-        viewModelScope.launch {
-            todayRepository.ensureDailyState(todayIst)
-            refreshAnki()
-        }
+        refreshToday(clock.todayIst())
         viewModelScope.launch {
             while (true) {
-                delay(1000L)
-                transientState.update { it.copy(timerTickEpochMs = clock.nowEpochMs()) }
+                val nowInstant = Instant.ofEpochMilli(clock.nowEpochMs())
+                val delayMs = TodaySchedulePlanner.msUntilNextIstBoundary(nowInstant)
+                delay(delayMs)
+                refreshToday(clock.todayIst())
             }
         }
     }
 
-    private val coreStreams = combine(
-        todayRepository.observeDailyState(todayIst),
-        todayRepository.observeSessions(todayIst),
-        todayRepository.observeAnkiSnapshots(todayIst),
-        todayRepository.observeLangConfig(),
-        todayRepository.observeLangBlocks(todayIst)
-    ) { dailyState, sessions, ankiSnapshots, langConfig, langBlocks ->
-        CoreTodayData(dailyState, sessions, ankiSnapshots, langConfig, langBlocks)
+    private fun refreshToday(date: IstDate) {
+        todayIstFlow.value = date
+        istClockTick.value = clock.nowEpochMs()
+        viewModelScope.launch {
+            todayRepository.ensureDailyState(date)
+            todayRepository.clearDismissedBacklogIfStale(date)
+            priorStreakDaysFlow.value = todayRepository.computePriorStreakDays(date)
+            refreshAnki()
+        }
+    }
+
+    private val coreStreams = todayIstFlow.flatMapLatest { date ->
+        combine(
+            todayRepository.observeDailyState(date),
+            todayRepository.observeSessions(date),
+            todayRepository.observeAnkiSnapshots(date),
+            todayRepository.observeLangConfig(),
+            todayRepository.observeLangBlocks(date)
+        ) { dailyState, sessions, ankiSnapshots, langConfig, langBlocks ->
+            CoreTodayData(date, dailyState, sessions, ankiSnapshots, langConfig, langBlocks)
+        }
+    }
+
+    private val dueCountStream = todayIstFlow.flatMapLatest { date ->
+        errorRepository.observeDueCount(date)
     }
 
     private val secondaryStreams = combine(
         studyRepository.observeSubjects(),
         studyRepository.observeAllChapters(),
         todayRepository.observeDeadlines(),
-        errorRepository.observeDueCount(todayIst),
+        dueCountStream,
         settingsDataStore.settingsFlow
     ) { subjects, chapters, deadlines, dueCount, settings ->
         SecondaryTodayData(subjects, chapters, deadlines, dueCount, settings)
     }
 
+    private val metaStreams = combine(
+        todayRepository.ankiLiveSummary,
+        istClockTick,
+        priorStreakDaysFlow,
+        transientState
+    ) { ankiLive, clockEpochMs, priorStreakDays, transient ->
+        MetaTodayData(ankiLive, clockEpochMs, priorStreakDays, transient)
+    }
+
     val uiState: StateFlow<TodayUiState> = combine(
         coreStreams,
         secondaryStreams,
-        transientState
-    ) { core, sec, transient ->
+        metaStreams
+    ) { core, sec, meta ->
+        val todayIst = core.date
         val dayMode = core.dailyState?.dayMode?.let { runCatching { DayMode.valueOf(it) }.getOrNull() }
             ?: DayMode.NORMAL
         val tier = core.dailyState?.tierSnapshot?.let { runCatching { ScheduleTier.valueOf(it) }.getOrNull() }
@@ -177,6 +242,8 @@ class TodayViewModel(
         val cbseLoggedSec = core.sessions.filter { it.pillar == Pillar.CBSE.name }.sumOf { it.durationSec }
         val langSessionSec = core.sessions.filter { it.pillar == Pillar.LANGUAGE.name }.sumOf { it.durationSec }
         val ankiDurationSec = core.ankiSnapshots.sumOf { it.durationSec }
+        val ankiReviews = core.ankiSnapshots.sumOf { it.reviewCount }
+        val ankiNewCards = core.ankiSnapshots.sumOf { it.newCount }
         val langLoggedSec = langSessionSec + ankiDurationSec
 
         val videoSec = core.sessions
@@ -232,7 +299,7 @@ class TodayViewModel(
 
         val timerStarted = sec.settings.timerStartedAtMs
         val timerElapsedSec = if (timerStarted != null) {
-            ((transient.timerTickEpochMs - timerStarted) / 1000L).toInt().coerceAtLeast(0)
+            ((clock.nowEpochMs() - timerStarted) / 1000L).toInt().coerceAtLeast(0)
         } else {
             0
         }
@@ -240,8 +307,44 @@ class TodayViewModel(
             ?.let { runCatching { SessionKind.valueOf(it) }.getOrNull() }
             ?: SessionKind.SOLVE
 
+        val nowIstTime = Instant.ofEpochMilli(meta.clockEpochMs).atZone(IstDate.IST_ZONE).toLocalTime()
+        val dismissedKeys = if (sec.settings.dismissedBacklogDate == todayIst.iso) {
+            sec.settings.dismissedBacklogKeys
+        } else {
+            emptySet()
+        }
+        val completedBlockKeys = core.langBlocks.filter { it.completed }.map { it.blockKey }.toSet()
+        val schedulePlan = TodaySchedulePlanner.plan(
+            timeIst = nowIstTime,
+            dateIst = todayIst,
+            dayMode = dayMode,
+            tier = tier,
+            languagePhase = langPhase,
+            studyPhase = studyPhase,
+            cbseLoggedSec = cbseLoggedSec,
+            ankiLoggedSec = ankiDurationSec,
+            ankiDueCount = meta.ankiLive.totalDueCount,
+            immersionLoggedSec = langSessionSec,
+            loggedBlocks = completedBlockKeys,
+            dismissedKeys = dismissedKeys
+        )
+
+        val hasActivityToday = core.sessions.any { it.durationSec > 0 } ||
+            ankiDurationSec > 0 ||
+            ankiReviews > 0 ||
+            ankiNewCards > 0
+        val effectiveStreakDays = meta.priorStreakDays + if (hasActivityToday) 1 else 0
+        val streakEvaluation = TodaySchedulePlanner.evaluateStreak(
+            streakDays = effectiveStreakDays,
+            hourIst = nowIstTime.hour,
+            dayMode = dayMode,
+            hasActivityToday = hasActivityToday,
+            ankiDurationSecToday = ankiDurationSec
+        )
+
         TodayUiState(
             todayIst = todayIst,
+            isLoading = false,
             dayMode = dayMode,
             activeTier = tier,
             studyPhase = studyPhase,
@@ -259,46 +362,49 @@ class TodayViewModel(
             sessions = core.sessions,
             ankiSnapshots = core.ankiSnapshots,
             ankiTotalDurationSec = ankiDurationSec,
-            ankiTotalReviews = core.ankiSnapshots.sumOf { it.reviewCount },
-            ankiTotalNewCards = core.ankiSnapshots.sumOf { it.newCount },
-            ankiReadResult = transient.ankiReadResult,
+            ankiTotalReviews = ankiReviews,
+            ankiTotalNewCards = ankiNewCards,
+            ankiReadResult = meta.transient.ankiReadResult,
+            ankiLiveSummary = meta.ankiLive,
             brakeState = brakeState,
             comebackRemainingDays = comebackDays,
             langBlocks = core.langBlocks,
             tierBlockTemplates = blockTemplatesFor(tier, dayMode, todayIst.isWeekend()),
             activeDeadlines = activeDeadlines,
             errorsDueCount = sec.dueCount,
+            schedulePlan = schedulePlan,
+            streakEvaluation = streakEvaluation,
             timerRunning = timerStarted != null,
+            timerStartedAtMs = timerStarted,
             timerElapsedSec = timerElapsedSec,
             timerKind = timerKind,
             timerSubjectId = sec.settings.timerSubjectId,
             timerChapterId = sec.settings.timerChapterId,
             timerStartDateIst = sec.settings.timerStartDateIst,
-            statusMessage = transient.statusMessage
+            statusMessage = meta.transient.statusMessage
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = TodayUiState(todayIst = todayIst)
+        initialValue = TodayUiState(todayIst = todayIstFlow.value, isLoading = true)
     )
 
     fun onResumeRefresh() {
-        viewModelScope.launch {
-            todayRepository.ensureDailyState(todayIst)
-            refreshAnki()
-        }
+        refreshToday(clock.todayIst())
     }
 
     fun refreshAnki() {
+        val currentDate = todayIstFlow.value
         viewModelScope.launch {
-            val result = todayRepository.syncAnkiFromContentProvider(todayIst)
+            val result = todayRepository.syncAnkiFromContentProvider(currentDate)
             transientState.update { it.copy(ankiReadResult = result) }
         }
     }
 
     fun setDayMode(mode: DayMode) {
+        val currentDate = todayIstFlow.value
         viewModelScope.launch {
-            todayRepository.setDayMode(todayIst, mode)
+            todayRepository.setDayMode(currentDate, mode)
             SyncWorker.enqueueImmediate(appContext)
         }
     }
@@ -312,9 +418,10 @@ class TodayViewModel(
         penVerified: Boolean = kind == SessionKind.SOLVE || kind == SessionKind.MOCK
     ) {
         if (durationMin <= 0) return
+        val currentDate = todayIstFlow.value
         viewModelScope.launch {
             todayRepository.logStudySession(
-                date = todayIst,
+                date = currentDate,
                 pillar = pillar,
                 subjectId = subjectId,
                 chapterId = chapterId,
@@ -361,10 +468,11 @@ class TodayViewModel(
     }
 
     fun stopAndSaveTimer() {
+        val currentDate = todayIstFlow.value
         viewModelScope.launch {
             val snap = settingsDataStore.getSnapshot()
             val startedAt = snap.timerStartedAtMs
-            val startDate = snap.timerStartDateIst?.let { runCatching { IstDate(it) }.getOrNull() } ?: todayIst
+            val startDate = snap.timerStartDateIst?.let { runCatching { IstDate(it) }.getOrNull() } ?: currentDate
             val kind = snap.timerKind?.let { runCatching { SessionKind.valueOf(it) }.getOrNull() } ?: SessionKind.SOLVE
             val subjectId = snap.timerSubjectId?.let { SubjectId(it) }
             val chapterId = snap.timerChapterId?.let { ChapterId(it) }
@@ -397,11 +505,12 @@ class TodayViewModel(
     }
 
     fun toggleLangBlock(blockKey: String, defaultMinutes: Int) {
+        val currentDate = todayIstFlow.value
         viewModelScope.launch {
             val existing = uiState.value.langBlocks.firstOrNull { it.blockKey == blockKey }
             val nextCompleted = !(existing?.completed ?: false)
             val durationSec = if (nextCompleted) (existing?.durationSec?.takeIf { it > 0 } ?: defaultMinutes * 60) else 0
-            todayRepository.toggleLangBlock(todayIst, blockKey, nextCompleted, durationSec)
+            todayRepository.toggleLangBlock(currentDate, blockKey, nextCompleted, durationSec)
             SyncWorker.enqueueImmediate(appContext)
         }
     }
@@ -412,15 +521,64 @@ class TodayViewModel(
         newCount: Int,
         reviewCount: Int
     ) {
+        val currentDate = todayIstFlow.value
+        val fallbackDeck = AnkiDeckMapper.defaultDeckNameForPhase(uiState.value.languagePhase)
         viewModelScope.launch {
             todayRepository.logManualAnki(
-                date = todayIst,
-                deckName = deckName.ifBlank { "Korean::어휘::500 Words" },
+                date = currentDate,
+                deckName = deckName.ifBlank { fallbackDeck },
                 durationSec = (durationMin.coerceAtLeast(0)) * 60,
                 newCount = newCount.coerceAtLeast(0),
                 reviewCount = reviewCount.coerceAtLeast(0)
             )
             SyncWorker.enqueueImmediate(appContext)
+        }
+    }
+
+    fun dismissBacklogBlock(blockKey: String) {
+        val currentDate = todayIstFlow.value
+        viewModelScope.launch {
+            todayRepository.dismissBacklogBlock(currentDate, blockKey)
+        }
+    }
+
+    fun logBacklogBlock(block: TodayScheduleBlock) {
+        val minutes = (block.targetSec / 60).coerceAtLeast(1)
+        when (block.kind) {
+            TodayBlockKind.MORNING_ANKI,
+            TodayBlockKind.NIGHT_ANKI_WRAP,
+            TodayBlockKind.FLOOR_ANKI -> {
+                logManualAnki(
+                    deckName = AnkiDeckMapper.defaultDeckNameForPhase(uiState.value.languagePhase),
+                    durationMin = minutes,
+                    newCount = 0,
+                    reviewCount = 1
+                )
+            }
+            TodayBlockKind.MIDDAY_CBSE -> {
+                val next = uiState.value.nextAttackChapter
+                val subjectId = next?.subjectId?.let { SubjectId(it) } ?: SubjectId("041")
+                val chapterId = next?.id?.let { ChapterId(it) }
+                quickLog(
+                    pillar = Pillar.CBSE,
+                    subjectId = subjectId,
+                    chapterId = chapterId,
+                    kind = SessionKind.SOLVE,
+                    durationMin = minutes.coerceAtLeast(30),
+                    penVerified = true
+                )
+            }
+            TodayBlockKind.EVENING_IMMERSION -> {
+                quickLog(
+                    pillar = Pillar.LANGUAGE,
+                    subjectId = null,
+                    chapterId = null,
+                    kind = SessionKind.IMMERSION,
+                    durationMin = minutes.coerceAtLeast(20),
+                    penVerified = false
+                )
+            }
+            TodayBlockKind.REST_DAY -> Unit
         }
     }
 
@@ -491,6 +649,7 @@ class TodayViewModel(
     }
 
     private data class CoreTodayData(
+        val date: IstDate,
         val dailyState: DailyStateEntity?,
         val sessions: List<StudySessionEntity>,
         val ankiSnapshots: List<AnkiDailySnapshotEntity>,
@@ -504,5 +663,12 @@ class TodayViewModel(
         val deadlines: List<DeadlineEntity>,
         val dueCount: Int,
         val settings: com.kenji.app.data.local.KenjiSettings
+    )
+
+    private data class MetaTodayData(
+        val ankiLive: AnkiLiveSummary,
+        val clockEpochMs: Long,
+        val priorStreakDays: Int,
+        val transient: TransientTodayState
     )
 }

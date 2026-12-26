@@ -91,6 +91,7 @@ class AppContainer(context: Context) {
     val todayRepository: TodayRepository by lazy {
         TodayRepository(
             db = database,
+            settingsDataStore = settingsDataStore,
             ankiReader = ankiReader,
             guardrailCoordinator = guardrailCoordinator,
             outboxEnqueuer = outboxEnqueuer,

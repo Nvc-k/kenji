@@ -36,6 +36,9 @@ object KenjiColors {
     val Danger = Color(0xFFD87A6C)
     val DangerSurface = Color(0xFF2E2220)
     val DangerRim = Color(0xFF5B3832)
+    val Amber = Color(0xFFE0A96D)
+    val AmberSurface = Color(0xFF2B251E)
+    val AmberRim = Color(0xFF52422E)
 
     // Backward-compatible aliases during screen transition
     val Surface = SurfaceCard
@@ -111,8 +114,44 @@ val KenjiMono = FontFamily(
     Font(resId = R.font.jetbrains_mono_medium, weight = FontWeight.Medium),
 )
 
+@OptIn(ExperimentalTextApi::class)
+val KenjiSerif = FontFamily(
+    Font(
+        resId = R.font.newsreader_variable,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(400),
+            FontVariation.Setting("opsz", 20f),
+        ),
+    ),
+    Font(
+        resId = R.font.newsreader_variable,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(500),
+            FontVariation.Setting("opsz", 24f),
+        ),
+    ),
+    Font(
+        resId = R.font.newsreader_variable,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(600),
+            FontVariation.Setting("opsz", 24f),
+        ),
+    ),
+)
+
 val KenjiTabular = TextStyle(
     fontFamily = KenjiSans,
+    fontFeatureSettings = "tnum",
+)
+
+val KenjiTabularCounter = TextStyle(
+    fontFamily = KenjiSans,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 13.sp,
+    lineHeight = 16.sp,
     fontFeatureSettings = "tnum",
 )
 
@@ -153,13 +192,21 @@ private val KenjiTypography = Typography(
         fontSize = 28.sp,
         lineHeight = 32.sp,
         letterSpacing = (-0.6).sp,
+        fontFeatureSettings = "tnum",
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = KenjiSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 24.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.4).sp,
     ),
     titleLarge = TextStyle(
-        fontFamily = KenjiSans,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = KenjiSerif,
+        fontWeight = FontWeight.Medium,
         fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.3).sp,
+        lineHeight = 25.sp,
+        letterSpacing = (-0.2).sp,
     ),
     titleMedium = TextStyle(
         fontFamily = KenjiSans,
@@ -172,7 +219,7 @@ private val KenjiTypography = Typography(
         fontFamily = KenjiSans,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
+        lineHeight = 19.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = KenjiSans,
@@ -185,6 +232,7 @@ private val KenjiTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
+        letterSpacing = 0.6.sp,
     ),
 )
 

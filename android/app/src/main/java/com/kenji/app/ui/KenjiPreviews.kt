@@ -9,6 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.kenji.app.data.anki.AnkiDeckStatus
+import com.kenji.app.data.anki.AnkiLiveSummary
 import com.kenji.app.data.local.dao.CalendarDaySummary
 import com.kenji.app.data.local.dao.PenScreenRatioRow
 import com.kenji.app.data.local.dao.PillarTotalRow
@@ -26,6 +28,7 @@ import com.kenji.app.ui.errors.ErrorsScreen
 import com.kenji.app.ui.progress.ProgressScreen
 import com.kenji.app.ui.settings.SettingsScreen
 import com.kenji.app.ui.study.StudyScreen
+import com.kenji.app.ui.today.SkeletonToday
 import com.kenji.app.ui.today.TodayScreen
 import com.kenji.app.ui.viewmodel.ErrorsFilter
 import com.kenji.app.ui.viewmodel.ErrorsUiState
@@ -37,7 +40,10 @@ import com.kenji.app.ui.viewmodel.StudyUiState
 import com.kenji.app.ui.viewmodel.TierBlockTemplate
 import com.kenji.app.ui.viewmodel.TodayUiState
 import com.kenji.domain.engine.PenOverScreenSummary
+import com.kenji.domain.engine.StreakEvaluation
+import com.kenji.domain.engine.StreakStatus
 import com.kenji.domain.engine.StudyCurriculumDefaults
+import com.kenji.domain.engine.TodaySchedulePlanner
 import com.kenji.domain.model.AnkiBrakeState
 import com.kenji.domain.model.ChapterPhaseGroup
 import com.kenji.domain.model.ChapterStatus
@@ -51,7 +57,7 @@ import com.kenji.domain.model.SessionKind
 import com.kenji.domain.model.StudyPhase
 import com.kenji.domain.model.SubjectId
 
-private val PreviewPadding = PaddingValues(top = 16.dp, bottom = 92.dp)
+private val PreviewPadding = PaddingValues(top = 16.dp, bottom = 132.dp)
 private val PreviewDate = IstDate("2027-01-18")
 
 private val PreviewSubjects = StudyCurriculumDefaults.cbseSubjects.map { s ->
@@ -188,7 +194,33 @@ private fun PreviewTodayScreen() {
                             updatedAtMs = 1_768_700_000_000L
                         )
                     ),
-                    errorsDueCount = 2
+                    errorsDueCount = 2,
+                    ankiLiveSummary = AnkiLiveSummary(
+                        decks = listOf(
+                            AnkiDeckStatus("Korean::어휘::500 Words", "Korean", 18, 5, 120),
+                            AnkiDeckStatus("Korean::Extra", "Korean Extra", 4, 0, 12),
+                        ),
+                        totalDueCount = 22,
+                        totalNewCount = 5,
+                        readResult = null,
+                    ),
+                    streakEvaluation = StreakEvaluation(
+                        status = StreakStatus.LIT,
+                        streakDays = 15,
+                        microCopy = "15d · Today locked in",
+                    ),
+                    schedulePlan = TodaySchedulePlanner.plan(
+                        timeIst = java.time.LocalTime.of(13, 30),
+                        dateIst = PreviewDate,
+                        dayMode = DayMode.NORMAL,
+                        tier = ScheduleTier.TIER_2_PRE_JOB,
+                        languagePhase = LanguagePhase.KO_P1,
+                        studyPhase = StudyPhase.BASE_MATH_A,
+                        cbseLoggedSec = 45 * 60,
+                        ankiLoggedSec = 0,
+                        ankiDueCount = 22,
+                        immersionLoggedSec = 0,
+                    ),
                 ),
                 onSetDayMode = {},
                 onQuickLog = { _, _, _, _, _ -> },
@@ -205,6 +237,20 @@ private fun PreviewTodayScreen() {
                 onJumpToStudy = {},
                 contentPadding = PreviewPadding
             )
+        }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF161512, widthDp = 390, heightDp = 844)
+@Composable
+private fun PreviewTodaySkeleton() {
+    KenjiTheme {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(KenjiColors.Canvas)
+        ) {
+            SkeletonToday(contentPadding = PreviewPadding)
         }
     }
 }

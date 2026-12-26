@@ -2,8 +2,12 @@ package com.kenji.app.data.repository
 
 import androidx.room.withTransaction
 import com.kenji.app.data.anki.AnkiContentProviderReader
+import com.kenji.app.data.anki.AnkiDeckMapper
+import com.kenji.app.data.anki.AnkiDeckStatus
+import com.kenji.app.data.anki.AnkiLiveSummary
 import com.kenji.app.data.anki.AnkiReadResult
 import com.kenji.app.data.local.KenjiDatabase
+import com.kenji.app.data.local.SettingsDataStore
 import com.kenji.app.data.local.entity.AnkiDailySnapshotEntity
 import com.kenji.app.data.local.entity.DailyStateEntity
 import com.kenji.app.data.local.entity.DeadlineEntity
@@ -32,15 +36,28 @@ import com.kenji.domain.sync.StudySessionPayload
 import com.kenji.domain.sync.SyncMutationInput
 import com.kenji.domain.sync.SyncOp
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
 class TodayRepository(
     private val db: KenjiDatabase,
+    private val settingsDataStore: SettingsDataStore,
     private val ankiReader: AnkiContentProviderReader,
     private val guardrailCoordinator: AnkiGuardrailCoordinator,
     private val outboxEnqueuer: OutboxEnqueuer,
     private val clock: IstClock
 ) {
+    private val _ankiLiveSummary = MutableStateFlow(
+        AnkiLiveSummary(
+            decks = emptyList(),
+            totalDueCount = 0,
+            totalNewCount = 0,
+            readResult = null
+        )
+    )
+    val ankiLiveSummary: StateFlow<AnkiLiveSummary> = _ankiLiveSummary.asStateFlow()
     fun observeDailyState(date: IstDate): Flow<DailyStateEntity?> =
         db.dailyStateDao().observeByDate(date.iso)
 
@@ -268,13 +285,29 @@ class TodayRepository(
 
     suspend fun syncAnkiFromContentProvider(date: IstDate = clock.todayIst()): AnkiReadResult {
         val result = ankiReader.readDecksRemaining()
-        if (result !is AnkiReadResult.Success) return result
+        val config = db.langConfigDao().getConfig()
+        val activePhase = config?.activePhase?.let {
+            runCatching { LanguagePhase.valueOf(it) }.getOrDefault(LanguagePhase.KO_P1)
+        } ?: LanguagePhase.KO_P1
 
+        if (result !is AnkiReadResult.Success) {
+            _ankiLiveSummary.value = AnkiLiveSummary(
+                decks = emptyList(),
+                totalDueCount = 0,
+                totalNewCount = 0,
+                readResult = result
+            )
+            return result
+        }
+
+        val filteredDecks = AnkiDeckMapper.filterForPhase(result.decks, activePhase)
         val todayIst = clock.todayIst()
+        val deckStatuses = mutableListOf<AnkiDeckStatus>()
+
         db.withTransaction {
             ensureDailyState(date)
             val nowMs = clock.nowEpochMs()
-            for (deck in result.decks) {
+            for (deck in filteredDecks) {
                 val existing = db.ankiDailySnapshotDao().getByDateAndDeck(date.iso, deck.deckName)
                 val merged = AnkiContentProviderReader.mergeContentProviderReading(
                     existing = existing,
@@ -294,10 +327,65 @@ class TodayRepository(
                     ),
                     createdAtMs = nowMs
                 )
+                deckStatuses += AnkiDeckStatus(
+                    rawDeckName = deck.deckName,
+                    displayName = AnkiDeckMapper.toDisplayName(deck.deckName),
+                    dueCount = deck.dueRemaining,
+                    newCount = deck.newRemaining,
+                    completedToday = merged.reviewCount
+                )
             }
             guardrailCoordinator.evaluateForToday(todayIst, nowMs)
         }
+
+        _ankiLiveSummary.value = AnkiLiveSummary(
+            decks = deckStatuses,
+            totalDueCount = deckStatuses.sumOf { it.dueCount },
+            totalNewCount = deckStatuses.sumOf { it.newCount },
+            readResult = result
+        )
         return result
+    }
+
+    suspend fun dismissBacklogBlock(date: IstDate, blockKey: String) {
+        settingsDataStore.dismissBacklogBlock(date, blockKey)
+    }
+
+    suspend fun clearDismissedBacklogIfStale(today: IstDate = clock.todayIst()) {
+        settingsDataStore.clearDismissedBacklogIfStale(today)
+    }
+
+    suspend fun computePriorStreakDays(todayIst: IstDate): Int {
+        val fromDate = todayIst.plusDays(-90)
+        val toDate = todayIst.plusDays(-1)
+        if (toDate < fromDate) return 0
+
+        val dailyStates = db.dailyStateDao().getRange(fromDate.iso, toDate.iso).associateBy { it.date }
+        val activeAnkiDates = db.ankiDailySnapshotDao().getRange(fromDate.iso, toDate.iso)
+            .filter { it.durationSec > 0 || it.reviewCount > 0 || it.newCount > 0 }
+            .map { it.date }
+            .toSet()
+        val activeSessionDates = db.studySessionDao().getRange(fromDate.iso, toDate.iso)
+            .filter { it.deletedAtMs == null && it.durationSec > 0 }
+            .map { it.date }
+            .toSet()
+
+        var streak = 0
+        var cursor = toDate
+        while (cursor >= fromDate) {
+            val iso = cursor.iso
+            val hasActivity = iso in activeSessionDates || iso in activeAnkiDates
+            val mode = dailyStates[iso]?.dayMode
+            when {
+                hasActivity -> streak += 1
+                mode == DayMode.REST.name -> {
+                    // Rest days preserve the streak without breaking it.
+                }
+                else -> break
+            }
+            cursor = cursor.plusDays(-1)
+        }
+        return streak
     }
 
     suspend fun logManualAnki(

@@ -44,10 +44,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -82,6 +87,79 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 val LocalSheetProgressUpdater = staticCompositionLocalOf<(Float) -> Unit> { {} }
+
+@Stable
+class SheetPortalState {
+    internal class Entry(
+        val visible: Boolean,
+        val onDismiss: () -> Unit,
+        val onProgressChange: (Float) -> Unit,
+        val content: @Composable () -> Unit,
+    )
+
+    internal val entries = mutableStateMapOf<Any, Entry>()
+    internal val progressMap = mutableStateMapOf<Any, Float>()
+
+    val maxProgress: Float
+        get() = progressMap.values.maxOrNull() ?: 0f
+
+    internal fun upsert(
+        key: Any,
+        visible: Boolean,
+        onDismiss: () -> Unit,
+        onProgressChange: (Float) -> Unit,
+        content: @Composable () -> Unit,
+    ) {
+        entries[key] = Entry(
+            visible = visible,
+            onDismiss = onDismiss,
+            onProgressChange = onProgressChange,
+            content = content,
+        )
+    }
+
+    internal fun remove(key: Any) {
+        entries.remove(key)
+        progressMap.remove(key)
+    }
+
+    internal fun updateProgress(key: Any, progress: Float) {
+        if (progress <= 0.001f) {
+            progressMap.remove(key)
+        } else {
+            progressMap[key] = progress
+        }
+    }
+}
+
+val LocalSheetPortal = staticCompositionLocalOf<SheetPortalState?> { null }
+
+@Composable
+fun rememberSheetPortalState(): SheetPortalState = remember { SheetPortalState() }
+
+@Composable
+fun KenjiSheetHost(
+    portal: SheetPortalState,
+    modifier: Modifier = Modifier,
+) {
+    val shellUpdater = LocalSheetProgressUpdater.current
+    Box(modifier = modifier.fillMaxSize()) {
+        portal.entries.entries.forEach { (entryKey, entry) ->
+            key(entryKey) {
+                KenjiSheetOverlayContent(
+                    visible = entry.visible,
+                    onDismiss = entry.onDismiss,
+                    onProgressChange = { p ->
+                        portal.updateProgress(entryKey, p)
+                        shellUpdater(portal.maxProgress)
+                        entry.onProgressChange(p)
+                    },
+                    content = entry.content,
+                )
+            }
+        }
+    }
+}
 
 fun Modifier.opaqueGlassCard(
     cornerRadius: Dp = 22.dp,
@@ -475,6 +553,46 @@ fun rememberRubberBandOverscrollEffect(): RubberBandOverscrollEffect {
 
 @Composable
 fun KenjiSheetOverlay(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    onProgressChange: (Float) -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val portal = LocalSheetPortal.current
+    if (portal == null) {
+        KenjiSheetOverlayContent(
+            visible = visible,
+            onDismiss = onDismiss,
+            onProgressChange = onProgressChange,
+            content = content,
+        )
+        return
+    }
+
+    val entryKey = remember { Any() }
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val currentOnProgressChange by rememberUpdatedState(onProgressChange)
+    val currentContent by rememberUpdatedState(content)
+
+    SideEffect {
+        portal.upsert(
+            key = entryKey,
+            visible = visible,
+            onDismiss = { currentOnDismiss() },
+            onProgressChange = { p -> currentOnProgressChange(p) },
+            content = { currentContent() },
+        )
+    }
+
+    DisposableEffect(portal, entryKey) {
+        onDispose {
+            portal.remove(entryKey)
+        }
+    }
+}
+
+@Composable
+private fun KenjiSheetOverlayContent(
     visible: Boolean,
     onDismiss: () -> Unit,
     onProgressChange: (Float) -> Unit = {},

@@ -7,6 +7,7 @@ import com.kenji.domain.engine.DailyAnkiRecord
 import com.kenji.domain.model.AnkiBrakeState
 import com.kenji.domain.model.DayMode
 import com.kenji.domain.model.IstDate
+import com.kenji.domain.model.LanguagePhase
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -119,5 +120,34 @@ class AnkiAndBackdatingTest {
         // Only 1 missed day (Jan 17) before today -> comebackRemainingDays = 0
         assertEquals(0, recalculated.comebackRemainingDays)
         assertEquals(AnkiBrakeState.NORMAL_CARDS, recalculated.brakeState)
+    }
+
+    @Test
+    fun `AnkiDeckMapper cleans hierarchy names and filters Default and unrelated phase decks`() {
+        assertEquals("Korean", AnkiDeckMapper.toDisplayName("Korean::어휘::500 Words"))
+        assertEquals("Korean Extra", AnkiDeckMapper.toDisplayName("Korean::Extra"))
+        assertEquals("Korean Mine", AnkiDeckMapper.toDisplayName("Korean::Mining"))
+        assertEquals("Kaishi 1.5k", AnkiDeckMapper.toDisplayName("Kaishi 1.5k"))
+
+        val rawDecks = listOf(
+            AnkiDeckRemaining("Default", 0, 0, 0),
+            AnkiDeckRemaining("Korean::어휘::500 Words", 2, 16, 0),
+            AnkiDeckRemaining("Korean::Extra", 0, 4, 2),
+            AnkiDeckRemaining("Kaishi 1.5k", 1, 10, 5)
+        )
+
+        val koDecks = AnkiDeckMapper.filterForPhase(rawDecks, LanguagePhase.KO_P1)
+        assertEquals(listOf("Korean::어휘::500 Words", "Korean::Extra"), koDecks.map { it.deckName })
+        assertEquals(18, koDecks.first().dueRemaining)
+
+        val jpDecks = AnkiDeckMapper.filterForPhase(rawDecks, LanguagePhase.JP_P3)
+        assertEquals(listOf("Kaishi 1.5k"), jpDecks.map { it.deckName })
+
+        // Fallback when only unrelated non-Default decks exist
+        val fallbackDecks = AnkiDeckMapper.filterForPhase(
+            listOf(AnkiDeckRemaining("Default", 0, 0, 0), AnkiDeckRemaining("CustomDeck", 1, 2, 0)),
+            LanguagePhase.KO_P1
+        )
+        assertEquals(listOf("CustomDeck"), fallbackDecks.map { it.deckName })
     }
 }

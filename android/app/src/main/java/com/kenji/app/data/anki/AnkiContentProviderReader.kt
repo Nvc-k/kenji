@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import com.kenji.app.data.local.entity.AnkiDailySnapshotEntity
 import com.kenji.domain.model.IstDate
+import com.kenji.domain.model.LanguagePhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -27,12 +28,91 @@ data class AnkiDeckRemaining(
     val reviewRemaining: Int,
     val newRemaining: Int
 ) {
+    val dueRemaining: Int get() = learnRemaining + reviewRemaining
     val totalRemaining: Int get() = learnRemaining + reviewRemaining + newRemaining
 }
+
+data class AnkiDeckStatus(
+    val rawDeckName: String,
+    val displayName: String,
+    val dueCount: Int,
+    val newCount: Int,
+    val completedToday: Int
+) {
+    val totalRemaining: Int get() = dueCount + newCount
+}
+
+data class AnkiLiveSummary(
+    val decks: List<AnkiDeckStatus>,
+    val totalDueCount: Int,
+    val totalNewCount: Int,
+    val readResult: AnkiReadResult?
+)
 
 sealed interface AnkiReadResult {
     data class Success(val decks: List<AnkiDeckRemaining>) : AnkiReadResult
     data class Unavailable(val reason: AnkiUnavailableReason, val message: String) : AnkiReadResult
+}
+
+object AnkiDeckMapper {
+
+    fun defaultDeckNameForPhase(phase: LanguagePhase): String = when (phase) {
+        LanguagePhase.KO_P1, LanguagePhase.KO_P2 -> "Korean::어휘::500 Words"
+        LanguagePhase.JP_P3 -> "Kaishi 1.5k"
+    }
+
+    fun toDisplayName(rawDeckName: String): String {
+        val trimmed = rawDeckName.trim()
+        if (trimmed.isEmpty()) return "Anki"
+
+        val normalized = trimmed.lowercase()
+        return when {
+            normalized == "korean::어휘::500 words" -> "Korean"
+            normalized.startsWith("korean::") && normalized.contains("extra") -> "Korean Extra"
+            normalized.startsWith("korean::") && (normalized.contains("mine") || normalized.contains("mining")) -> "Korean Mine"
+            normalized == "kaishi 1.5k" || normalized.endsWith("::kaishi 1.5k") -> "Kaishi 1.5k"
+            trimmed.contains("::") -> {
+                val parts = trimmed.split("::").map { it.trim() }.filter { it.isNotEmpty() }
+                when {
+                    parts.isEmpty() -> trimmed
+                    parts.size == 1 -> parts.first()
+                    else -> "${parts.first()} ${parts.last()}".trim()
+                }
+            }
+            else -> trimmed
+        }
+    }
+
+    fun filterForPhase(
+        decks: List<AnkiDeckRemaining>,
+        phase: LanguagePhase
+    ): List<AnkiDeckRemaining> {
+        val nonDefault = decks.filterNot { it.deckName.trim().equals("Default", ignoreCase = true) }
+        if (nonDefault.isEmpty()) return emptyList()
+
+        val phaseMatched = when (phase) {
+            LanguagePhase.KO_P1, LanguagePhase.KO_P2 -> {
+                nonDefault.filter { deck ->
+                    val lower = deck.deckName.lowercase()
+                    !isJapaneseDeck(lower) && (isKoreanDeck(lower) || nonDefault.none { isKoreanDeck(it.deckName.lowercase()) })
+                }
+            }
+            LanguagePhase.JP_P3 -> {
+                nonDefault.filter { deck ->
+                    val lower = deck.deckName.lowercase()
+                    !isKoreanDeck(lower) && (isJapaneseDeck(lower) || nonDefault.none { isJapaneseDeck(it.deckName.lowercase()) })
+                }
+            }
+        }
+
+        return phaseMatched.ifEmpty { nonDefault }
+    }
+
+    private fun isKoreanDeck(lowerName: String): Boolean =
+        lowerName.contains("korean") || lowerName.contains("한국") || lowerName.contains("어휘")
+
+    private fun isJapaneseDeck(lowerName: String): Boolean =
+        lowerName.contains("kaishi") || lowerName.contains("japanese") || lowerName.contains("nihongo") || lowerName.startsWith("jp::")
 }
 
 class AnkiContentProviderReader(private val context: Context) {

@@ -6,8 +6,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.kenji.app.BuildConfig
+import com.kenji.domain.model.IstDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -22,8 +24,15 @@ data class KenjiSettings(
     val timerKind: String? = null,
     val timerSubjectId: String? = null,
     val timerChapterId: String? = null,
-    val timerStartDateIst: String? = null
-)
+    val timerStartDateIst: String? = null,
+    val dismissedBacklogDate: String? = null,
+    val dismissedBacklogKeys: Set<String> = emptySet(),
+    val activeAnkiDeckName: String = DEFAULT_ANKI_DECK_NAME
+) {
+    companion object {
+        const val DEFAULT_ANKI_DECK_NAME = "Korean::어휘::500 Words"
+    }
+}
 
 class SettingsDataStore(private val context: Context) {
 
@@ -36,7 +45,11 @@ class SettingsDataStore(private val context: Context) {
             timerKind = prefs[KEY_TIMER_KIND],
             timerSubjectId = prefs[KEY_TIMER_SUBJECT_ID],
             timerChapterId = prefs[KEY_TIMER_CHAPTER_ID],
-            timerStartDateIst = prefs[KEY_TIMER_START_DATE_IST]
+            timerStartDateIst = prefs[KEY_TIMER_START_DATE_IST],
+            dismissedBacklogDate = prefs[KEY_DISMISSED_BACKLOG_DATE],
+            dismissedBacklogKeys = prefs[KEY_DISMISSED_BACKLOG_KEYS] ?: emptySet(),
+            activeAnkiDeckName = prefs[KEY_ACTIVE_ANKI_DECK_NAME]?.takeIf { it.isNotBlank() }
+                ?: KenjiSettings.DEFAULT_ANKI_DECK_NAME
         )
     }
 
@@ -81,6 +94,37 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setActiveAnkiDeckName(deckName: String) {
+        val trimmed = deckName.trim()
+        if (trimmed.isBlank()) return
+        context.settingsDataStore.edit { prefs ->
+            prefs[KEY_ACTIVE_ANKI_DECK_NAME] = trimmed
+        }
+    }
+
+    suspend fun dismissBacklogBlock(date: IstDate, blockKey: String) {
+        context.settingsDataStore.edit { prefs ->
+            val currentDate = prefs[KEY_DISMISSED_BACKLOG_DATE]
+            val existing = if (currentDate == date.iso) {
+                prefs[KEY_DISMISSED_BACKLOG_KEYS] ?: emptySet()
+            } else {
+                emptySet()
+            }
+            prefs[KEY_DISMISSED_BACKLOG_DATE] = date.iso
+            prefs[KEY_DISMISSED_BACKLOG_KEYS] = existing + blockKey
+        }
+    }
+
+    suspend fun clearDismissedBacklogIfStale(today: IstDate) {
+        context.settingsDataStore.edit { prefs ->
+            val storedDate = prefs[KEY_DISMISSED_BACKLOG_DATE]
+            if (storedDate != null && storedDate != today.iso) {
+                prefs.remove(KEY_DISMISSED_BACKLOG_DATE)
+                prefs.remove(KEY_DISMISSED_BACKLOG_KEYS)
+            }
+        }
+    }
+
     companion object {
         private val KEY_API_BASE_URL = stringPreferencesKey("api_base_url")
         private val KEY_SYNC_TOKEN = stringPreferencesKey("sync_token")
@@ -90,5 +134,8 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_TIMER_SUBJECT_ID = stringPreferencesKey("timer_subject_id")
         private val KEY_TIMER_CHAPTER_ID = stringPreferencesKey("timer_chapter_id")
         private val KEY_TIMER_START_DATE_IST = stringPreferencesKey("timer_start_date_ist")
+        private val KEY_DISMISSED_BACKLOG_DATE = stringPreferencesKey("dismissed_backlog_date")
+        private val KEY_DISMISSED_BACKLOG_KEYS = stringSetPreferencesKey("dismissed_backlog_keys")
+        private val KEY_ACTIVE_ANKI_DECK_NAME = stringPreferencesKey("active_anki_deck_name")
     }
 }

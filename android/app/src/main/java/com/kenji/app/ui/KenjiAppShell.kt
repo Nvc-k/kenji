@@ -1,8 +1,14 @@
 package com.kenji.app.ui
 
 import android.provider.Settings
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,6 +23,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,8 +37,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -103,30 +110,24 @@ fun KenjiAppShell(
     val todayViewModel: TodayViewModel = viewModel(
         factory = KenjiViewModelFactory.today(container, context)
     )
-    val studyViewModel: StudyViewModel = viewModel(
-        factory = KenjiViewModelFactory.study(container)
-    )
-    val errorsViewModel: ErrorsViewModel = viewModel(
-        factory = KenjiViewModelFactory.errors(container)
-    )
-    val progressViewModel: ProgressViewModel = viewModel(
-        factory = KenjiViewModelFactory.progress(container)
-    )
-    val settingsViewModel: SettingsViewModel = viewModel(
-        factory = KenjiViewModelFactory.settings(container, context)
-    )
-
     val todayState by todayViewModel.uiState.collectAsStateWithLifecycle()
-    val studyState by studyViewModel.uiState.collectAsStateWithLifecycle()
-    val errorsState by errorsViewModel.uiState.collectAsStateWithLifecycle()
-    val progressState by progressViewModel.uiState.collectAsStateWithLifecycle()
-    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
-    DisposableEffect(lifecycleOwner) {
+    var selectedTab by rememberSaveable { mutableStateOf(KenjiTab.TODAY) }
+    var visitedSettings by rememberSaveable { mutableStateOf(false) }
+    var showSettingsDot by remember { mutableStateOf(false) }
+    val sheetPortal = rememberSheetPortalState()
+
+    val settingsViewModelOrNull: SettingsViewModel? = if (visitedSettings || selectedTab == KenjiTab.SETTINGS) {
+        viewModel(factory = KenjiViewModelFactory.settings(container, context))
+    } else {
+        null
+    }
+
+    DisposableEffect(lifecycleOwner, settingsViewModelOrNull) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 todayViewModel.onResumeRefresh()
-                settingsViewModel.refreshHealth()
+                settingsViewModelOrNull?.refreshHealth()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -134,9 +135,6 @@ fun KenjiAppShell(
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
-
-    var selectedTab by rememberSaveable { mutableStateOf(KenjiTab.TODAY) }
-    var sheetProgress by remember { mutableFloatStateOf(0f) }
 
     val reduceMotion = remember(context) {
         runCatching {
@@ -146,25 +144,27 @@ fun KenjiAppShell(
     var splashDone by rememberSaveable { mutableStateOf(reduceMotion) }
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val screenPadding = PaddingValues(top = statusBarTop, bottom = 92.dp)
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val screenPadding = PaddingValues(top = statusBarTop, bottom = navBarBottom + 84.dp)
 
     CompositionLocalProvider(
-        LocalSheetProgressUpdater provides { p -> sheetProgress = p }
+        LocalSheetPortal provides sheetPortal
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(KenjiColors.Backdrop)
         ) {
-            // Root canvas with 0.935f sheet depth scale
+            // Layer 1: Scaled content canvas + KenjiFloatingDock
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val s = 1f - (0.065f * sheetProgress)
+                        val p = sheetPortal.maxProgress
+                        val s = 1f - (0.065f * p)
                         scaleX = s
                         scaleY = s
-                        val corner = 16.dp.toPx() * sheetProgress
+                        val corner = 16.dp.toPx() * p
                         if (corner > 0.5f) {
                             shape = RoundedCornerShape(corner)
                             clip = true
@@ -172,9 +172,18 @@ fun KenjiAppShell(
                     }
                     .background(KenjiColors.Canvas)
             ) {
-                Crossfade(
+                AnimatedContent(
                     targetState = selectedTab,
-                    label = "kenji_tab_crossfade"
+                    transitionSpec = {
+                        if (reduceMotion) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (fadeIn(animationSpec = KenjiMotion.SmoothSpring) +
+                                scaleIn(initialScale = 0.985f, animationSpec = KenjiMotion.SmoothSpring))
+                                .togetherWith(fadeOut(animationSpec = KenjiMotion.SmoothSpring))
+                        }
+                    },
+                    label = "kenji_tab_transition"
                 ) { tab ->
                     when (tab) {
                         KenjiTab.TODAY -> TodayScreen(
@@ -190,73 +199,103 @@ fun KenjiAppShell(
                             onAcknowledgeDeadline = todayViewModel::acknowledgeDeadline,
                             onSoftDeleteSession = todayViewModel::softDeleteSession,
                             onRefreshAnki = todayViewModel::refreshAnki,
-                            onJumpToErrors = { selectedTab = KenjiTab.ERRORS },
-                            onJumpToStudy = {
-                                studyViewModel.selectSegment(StudySegment.CBSE)
-                                selectedTab = KenjiTab.STUDY
-                            },
-                            contentPadding = screenPadding
-                        )
-                        KenjiTab.STUDY -> StudyScreen(
-                            state = studyState,
-                            onSelectSegment = studyViewModel::selectSegment,
-                            onSelectSubject = studyViewModel::selectSubject,
-                            onUpdateChapterStatus = studyViewModel::updateChapterStatus,
-                            onAddChapter = studyViewModel::addChapter,
-                            onLogChapterSession = studyViewModel::logChapterSession,
-                            onVerifyPracticalCarry = studyViewModel::verifyPracticalCarry,
-                            onLogMockExam = studyViewModel::logMockExam,
-                            onSoftDeleteMock = studyViewModel::softDeleteMockExam,
-                            onSwitchLanguagePhase = studyViewModel::switchLanguagePhase,
-                            onLogManualAnki = studyViewModel::logManualAnki,
-                            contentPadding = screenPadding
-                        )
-                        KenjiTab.ERRORS -> ErrorsScreen(
-                            state = errorsState,
-                            onSelectFilter = errorsViewModel::selectFilter,
-                            onCaptureError = errorsViewModel::captureError,
-                            onRecordAttempt = errorsViewModel::recordResolveAttempt,
-                            contentPadding = screenPadding
-                        )
-                        KenjiTab.PROGRESS -> ProgressScreen(
-                            state = progressState,
-                            onSelectSegment = progressViewModel::selectSegment,
-                            onSetTrendRangeDays = progressViewModel::setTrendRangeDays,
-                            onShiftMonth = progressViewModel::shiftMonth,
-                            onSelectDate = progressViewModel::selectDate,
-                            onLogBackdatedSession = progressViewModel::logBackdatedSession,
-                            onLogBackdatedAnki = progressViewModel::logBackdatedAnki,
-                            onSoftDeleteSession = progressViewModel::softDeleteSession,
-                            contentPadding = screenPadding
-                        )
-                        KenjiTab.SETTINGS -> SettingsScreen(
-                            state = settingsState,
-                            onSwitchTier = settingsViewModel::switchScheduleTier,
-                            onSwitchStudyPhase = settingsViewModel::switchStudyPhase,
-                            onSwitchLanguagePhase = settingsViewModel::switchLanguagePhase,
-                            onSaveSyncConfig = settingsViewModel::saveSyncConfig,
-                            onSyncNow = settingsViewModel::syncNow,
-                            onExportJsonl = settingsViewModel::exportJsonl,
-                            onCheckUpdates = settingsViewModel::checkForUpdates,
-                            onDownloadInstallUpdate = settingsViewModel::downloadAndInstallUpdate,
+                            onDismissBacklogBlock = todayViewModel::dismissBacklogBlock,
+                            onLogBacklogBlock = todayViewModel::logBacklogBlock,
                             onRequestAnkiPermission = onRequestAnkiPermission,
-                            onRefreshHealth = settingsViewModel::refreshHealth,
-                            onDismissConflict = settingsViewModel::dismissConflict,
-                            onClearConflicts = settingsViewModel::clearAllConflicts,
-                            onOpenIntent = { intent -> context.startActivity(intent) },
-                            notificationSettingsIntent = settingsViewModel::notificationSettingsIntent,
-                            exactAlarmSettingsIntent = settingsViewModel::exactAlarmSettingsIntent,
-                            batteryOptimizationIntent = settingsViewModel::batteryOptimizationIntent,
+                            onJumpToErrors = { selectedTab = KenjiTab.ERRORS },
+                            onJumpToStudy = { selectedTab = KenjiTab.STUDY },
                             contentPadding = screenPadding
                         )
+                        KenjiTab.STUDY -> {
+                            val studyViewModel: StudyViewModel = viewModel(
+                                factory = KenjiViewModelFactory.study(container)
+                            )
+                            val studyState by studyViewModel.uiState.collectAsStateWithLifecycle()
+                            StudyScreen(
+                                state = studyState,
+                                onSelectSegment = studyViewModel::selectSegment,
+                                onSelectSubject = studyViewModel::selectSubject,
+                                onUpdateChapterStatus = studyViewModel::updateChapterStatus,
+                                onAddChapter = studyViewModel::addChapter,
+                                onLogChapterSession = studyViewModel::logChapterSession,
+                                onVerifyPracticalCarry = studyViewModel::verifyPracticalCarry,
+                                onLogMockExam = studyViewModel::logMockExam,
+                                onSoftDeleteMock = studyViewModel::softDeleteMockExam,
+                                onSwitchLanguagePhase = studyViewModel::switchLanguagePhase,
+                                onLogManualAnki = studyViewModel::logManualAnki,
+                                contentPadding = screenPadding
+                            )
+                        }
+                        KenjiTab.ERRORS -> {
+                            val errorsViewModel: ErrorsViewModel = viewModel(
+                                factory = KenjiViewModelFactory.errors(container)
+                            )
+                            val errorsState by errorsViewModel.uiState.collectAsStateWithLifecycle()
+                            ErrorsScreen(
+                                state = errorsState,
+                                onSelectFilter = errorsViewModel::selectFilter,
+                                onCaptureError = errorsViewModel::captureError,
+                                onRecordAttempt = errorsViewModel::recordResolveAttempt,
+                                contentPadding = screenPadding
+                            )
+                        }
+                        KenjiTab.PROGRESS -> {
+                            val progressViewModel: ProgressViewModel = viewModel(
+                                factory = KenjiViewModelFactory.progress(container)
+                            )
+                            val progressState by progressViewModel.uiState.collectAsStateWithLifecycle()
+                            ProgressScreen(
+                                state = progressState,
+                                onSelectSegment = progressViewModel::selectSegment,
+                                onSetTrendRangeDays = progressViewModel::setTrendRangeDays,
+                                onShiftMonth = progressViewModel::shiftMonth,
+                                onSelectDate = progressViewModel::selectDate,
+                                onLogBackdatedSession = progressViewModel::logBackdatedSession,
+                                onLogBackdatedAnki = progressViewModel::logBackdatedAnki,
+                                onSoftDeleteSession = progressViewModel::softDeleteSession,
+                                contentPadding = screenPadding
+                            )
+                        }
+                        KenjiTab.SETTINGS -> {
+                            val settingsViewModel = settingsViewModelOrNull ?: viewModel(
+                                factory = KenjiViewModelFactory.settings(container, context)
+                            )
+                            val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+                            LaunchedEffect(settingsState.showDockDot) {
+                                showSettingsDot = settingsState.showDockDot
+                            }
+                            SettingsScreen(
+                                state = settingsState,
+                                onSwitchTier = settingsViewModel::switchScheduleTier,
+                                onSwitchStudyPhase = settingsViewModel::switchStudyPhase,
+                                onSwitchLanguagePhase = settingsViewModel::switchLanguagePhase,
+                                onSaveSyncConfig = settingsViewModel::saveSyncConfig,
+                                onSyncNow = settingsViewModel::syncNow,
+                                onExportJsonl = settingsViewModel::exportJsonl,
+                                onCheckUpdates = settingsViewModel::checkForUpdates,
+                                onDownloadInstallUpdate = settingsViewModel::downloadAndInstallUpdate,
+                                onRequestAnkiPermission = onRequestAnkiPermission,
+                                onRefreshHealth = settingsViewModel::refreshHealth,
+                                onDismissConflict = settingsViewModel::dismissConflict,
+                                onClearConflicts = settingsViewModel::clearAllConflicts,
+                                onOpenIntent = { intent -> context.startActivity(intent) },
+                                notificationSettingsIntent = settingsViewModel::notificationSettingsIntent,
+                                exactAlarmSettingsIntent = settingsViewModel::exactAlarmSettingsIntent,
+                                batteryOptimizationIntent = settingsViewModel::batteryOptimizationIntent,
+                                contentPadding = screenPadding
+                            )
+                        }
                     }
                 }
 
                 KenjiFloatingDock(
                     selectedTab = selectedTab,
                     errorsDueCount = todayState.errorsDueCount,
-                    showSettingsDot = settingsState.showDockDot,
-                    onSelectTab = { selectedTab = it },
+                    showSettingsDot = showSettingsDot,
+                    onSelectTab = { next ->
+                        if (next == KenjiTab.SETTINGS) visitedSettings = true
+                        selectedTab = next
+                    },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
@@ -264,6 +303,10 @@ fun KenjiAppShell(
                 )
             }
 
+            // Layer 2: Generic Sheet Portal above Layer 1 & Floating Dock
+            KenjiSheetHost(portal = sheetPortal)
+
+            // Layer 3: Opening Splash
             if (!splashDone) {
                 OpeningSplash(onFinished = { splashDone = true })
             }
