@@ -1,6 +1,7 @@
 package com.kenji.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -924,7 +925,11 @@ private fun KenjiSheetOverlayContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onSizeChanged { sheetHeightPx = it.height.toFloat() }
+                    .onSizeChanged {
+                        if (progress.value < 0.99f || sheetHeightPx <= 0f) {
+                            sheetHeightPx = it.height.toFloat()
+                        }
+                    }
                     .graphicsLayer {
                         translationY = (1f - p) * sheetHeightPx
                     }
@@ -945,21 +950,28 @@ private fun KenjiSheetOverlayContent(
                         val r = 28.dp.toPx()
                         val strokePx = 0.75.dp.toPx()
                         val half = strokePx / 2f
+                        val rimBrush = Brush.verticalGradient(
+                            0f to KenjiColors.HairlineTop,
+                            0.18f to Color.Transparent,
+                        )
+                        val stroke = Stroke(width = strokePx)
+                        val innerSize = Size((size.width - strokePx).coerceAtLeast(0f), size.height + r)
+                        val outerSize = Size(size.width, size.height + r)
+                        val outerCr = CornerRadius(r, r)
+                        val innerCr = CornerRadius((r - half).coerceAtLeast(0f), (r - half).coerceAtLeast(0f))
+                        val topLeft = Offset(half, half)
                         onDrawBehind {
                             drawRoundRect(
                                 color = KenjiColors.SurfaceElevated,
-                                size = Size(size.width, size.height + r),
-                                cornerRadius = CornerRadius(r, r),
+                                size = outerSize,
+                                cornerRadius = outerCr,
                             )
                             drawRoundRect(
-                                brush = Brush.verticalGradient(
-                                    0f to KenjiColors.HairlineTop,
-                                    0.18f to Color.Transparent,
-                                ),
-                                topLeft = Offset(half, half),
-                                size = Size((size.width - strokePx).coerceAtLeast(0f), size.height + r),
-                                cornerRadius = CornerRadius((r - half).coerceAtLeast(0f), (r - half).coerceAtLeast(0f)),
-                                style = Stroke(width = strokePx),
+                                brush = rimBrush,
+                                topLeft = topLeft,
+                                size = innerSize,
+                                cornerRadius = innerCr,
+                                style = stroke,
                             )
                         }
                     }

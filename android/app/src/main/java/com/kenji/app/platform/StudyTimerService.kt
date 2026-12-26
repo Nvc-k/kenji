@@ -39,14 +39,20 @@ class StudyTimerService : Service() {
                 val startDateIst = container.clock.todayIst().iso
 
                 val notification = buildNotification(label, startedAtMs)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                        )
+                    } else {
+                        startForeground(NOTIFICATION_ID, notification)
+                    }
+                } catch (_: SecurityException) {
+                    // Fallback: DataStore timer remains active even if OS restricts foreground start
+                } catch (_: IllegalStateException) {
+                    // Covers ForegroundServiceStartNotAllowedException on Android 12+
                 }
 
                 serviceScope.launch {
@@ -93,7 +99,7 @@ class StudyTimerService : Service() {
         )
 
         return NotificationCompat.Builder(this, KenjiApplication.CHANNEL_TIMER)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_kenji)
             .setContentTitle("Kenji Timer · $label")
             .setContentText("Session active (attributed to start IST date)")
             .setUsesChronometer(true)

@@ -195,7 +195,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         )
 
         val notification = NotificationCompat.Builder(context, KenjiApplication.CHANNEL_SCHEDULE)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_kenji)
             .setContentTitle("Keep your ${streakDays}d streak alive")
             .setContentText("Even 5m counts — log a quick block before midnight.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -241,7 +241,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         )
 
         val builder = NotificationCompat.Builder(context, KenjiApplication.CHANNEL_SCHEDULE)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_kenji)
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

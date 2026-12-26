@@ -632,44 +632,60 @@ private fun LoadedTodayContent(
             )
         }
 
+        // Full-width hairline under StreakPill + Date
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(KenjiColors.HairlineTop),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
         ) {
-            Column(horizontalAlignment = Alignment.End) {
-                Box(
-                    modifier = Modifier
-                        .width(126.dp)
-                        .height(1.dp)
-                        .background(KenjiColors.HairlineTop),
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                val allBlocksDone = state.schedulePlan.primaryFocus.isCompleted &&
-                    state.adaptiveBacklog.remainingWaitingBlocks.isEmpty()
-                val greeting = if (allBlocksDone) {
-                    "Done for today"
-                } else {
-                    when (state.schedulePlan.window) {
-                        IstWindow.MORNING -> "Good morning"
-                        IstWindow.MIDDAY -> "Good afternoon"
-                        IstWindow.EVENING -> "Good evening"
-                        IstWindow.NIGHT -> "Night"
-                    }
+            val allBlocksDone = state.schedulePlan.primaryFocus.isCompleted &&
+                state.adaptiveBacklog.remainingWaitingBlocks.isEmpty()
+            val greeting = if (allBlocksDone) {
+                "Done for today"
+            } else {
+                when (state.schedulePlan.window) {
+                    IstWindow.MORNING -> "Good morning"
+                    IstWindow.MIDDAY -> "Good afternoon"
+                    IstWindow.EVENING -> "Good evening"
+                    IstWindow.NIGHT -> "Night"
                 }
-                Text(
-                    text = greeting,
-                    fontFamily = KenjiSerif,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = if (allBlocksDone) KenjiColors.Sage else KenjiColors.Secondary,
-                    maxLines = 1,
-                )
             }
+            Text(
+                text = greeting,
+                fontFamily = KenjiSerif,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Normal,
+                color = if (allBlocksDone) KenjiColors.Sage else KenjiColors.Secondary,
+                maxLines = 1,
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Slot 2: Prominent Log + Timer Action Row
+        // Slot 2: Conditional Alert Strip (Comeback / Guardrail / Deadline / Pen Deficit) above Log & Timer
+        val topAlert = resolveTopAlert(state)
+        if (topAlert != null) {
+            CompactAlertStrip(
+                alert = topAlert,
+                onClick = {
+                    when (topAlert) {
+                        is TodayAlert.Deadline -> onOpenDeadlineSheet(topAlert.banner)
+                        is TodayAlert.AnkiBrake,
+                        is TodayAlert.Comeback -> onOpenAnkiSheet()
+                        is TodayAlert.SolveDeficit -> onLogDeficitSolve()
+                    }
+                },
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        // Slot 3: Prominent Log + Timer Action Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -682,8 +698,7 @@ private fun LoadedTodayContent(
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(KenjiColors.SageSurface)
-                    .border(1.dp, KenjiColors.SageRim, RoundedCornerShape(24.dp))
+                    .background(KenjiColors.Sage)
                     .liquidPress(onClick = onOpenQuickLog)
                     .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -692,14 +707,14 @@ private fun LoadedTodayContent(
                 Icon(
                     imageVector = Lucide.Plus,
                     contentDescription = null,
-                    tint = KenjiColors.Sage,
+                    tint = KenjiColors.OnPrimary,
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Log Session",
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        color = KenjiColors.Sage,
+                        color = KenjiColors.OnPrimary,
                         fontWeight = FontWeight.SemiBold,
                     ),
                 )
@@ -736,23 +751,6 @@ private fun LoadedTodayContent(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-
-        // Slot 3: Conditional Alert Strip
-        val topAlert = resolveTopAlert(state)
-        if (topAlert != null) {
-            CompactAlertStrip(
-                alert = topAlert,
-                onClick = {
-                    when (topAlert) {
-                        is TodayAlert.Deadline -> onOpenDeadlineSheet(topAlert.banner)
-                        is TodayAlert.AnkiBrake,
-                        is TodayAlert.Comeback -> onOpenAnkiSheet()
-                        is TodayAlert.SolveDeficit -> onLogDeficitSolve()
-                    }
-                },
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-        }
 
         // Slot 4: Time-Aware Hero Card
         TimeAwareHeroCard(
@@ -868,9 +866,9 @@ private fun StreakPill(
         Row(
             modifier = Modifier
                 .height(34.dp)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(10.dp))
                 .background(bgColor)
-                .border(1.dp, borderColor, CircleShape)
+                .border(1.dp, borderColor, RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1214,8 +1212,14 @@ private fun TimeAwareHeroCard(
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(KenjiColors.SageSurface)
-                    .border(1.dp, KenjiColors.SageRim, RoundedCornerShape(24.dp))
+                    .background(if (block.isCompleted) KenjiColors.SageSurface else KenjiColors.Sage)
+                    .then(
+                        if (block.isCompleted) {
+                            Modifier.border(1.dp, KenjiColors.SageRim, RoundedCornerShape(24.dp))
+                        } else {
+                            Modifier
+                        },
+                    )
                     .liquidPress(enabled = canTapConfirm) { onConfirmBlock(block) }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1224,14 +1228,14 @@ private fun TimeAwareHeroCard(
                 Icon(
                     imageVector = Lucide.Check,
                     contentDescription = null,
-                    tint = KenjiColors.Sage,
+                    tint = if (block.isCompleted) KenjiColors.Sage else KenjiColors.OnPrimary,
                     modifier = Modifier.size(15.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = if (block.isCompleted) "Confirmed" else "Confirm ${targetMin}m",
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        color = KenjiColors.Sage,
+                        color = if (block.isCompleted) KenjiColors.Sage else KenjiColors.OnPrimary,
                         fontWeight = FontWeight.SemiBold,
                     ),
                     maxLines = 1,
@@ -1676,17 +1680,18 @@ private fun StreakSheetContent(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(KenjiColors.SurfaceInset)
+                    .background(KenjiColors.SageSurface)
+                    .border(1.dp, KenjiColors.SageRim, RoundedCornerShape(16.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = "CURRENT",
-                    style = MaterialTheme.typography.labelSmall.copy(color = KenjiColors.Muted),
+                    style = MaterialTheme.typography.labelSmall.copy(color = KenjiColors.Sage),
                 )
                 Text(
                     text = "${evaluation.streakDays}d",
-                    style = MaterialTheme.typography.displaySmall.copy(color = KenjiColors.Sage),
+                    style = MaterialTheme.typography.displaySmall.copy(color = KenjiColors.Primary),
                 )
             }
             Column(
@@ -1694,6 +1699,7 @@ private fun StreakSheetContent(
                     .weight(1f)
                     .clip(RoundedCornerShape(16.dp))
                     .background(KenjiColors.SurfaceInset)
+                    .border(1.dp, KenjiColors.HairlineSubtle, RoundedCornerShape(16.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -1783,13 +1789,17 @@ private fun StreakSheetContent(
                                     .clip(CircleShape)
                                     .then(
                                         when (dot.state) {
-                                            StreakDayState.ACTIVE -> Modifier.background(KenjiColors.Sage)
+                                            StreakDayState.ACTIVE -> Modifier
+                                                .background(KenjiColors.Sage)
                                             StreakDayState.FROZEN -> Modifier
                                                 .background(KenjiColors.FrozenSurface)
                                                 .border(1.5.dp, KenjiColors.Frozen, CircleShape)
-                                            StreakDayState.MISSED -> Modifier.border(1.dp, KenjiColors.HairlineTop, CircleShape)
+                                            StreakDayState.MISSED -> Modifier
+                                                .background(KenjiColors.SurfaceCard)
+                                                .border(1.dp, KenjiColors.HairlineTop, CircleShape)
                                             StreakDayState.UPCOMING -> Modifier
                                                 .alpha(0.4f)
+                                                .background(KenjiColors.SurfaceCard)
                                                 .border(1.dp, KenjiColors.HairlineSubtle, CircleShape)
                                         },
                                     ),
@@ -1807,13 +1817,6 @@ private fun StreakSheetContent(
                 }
             }
         }
-
-        Text(
-            text = "Freeze buffer: ${evaluation.nextFreezeAllowance}d (alternates 2d / 1d)",
-            style = MaterialTheme.typography.labelSmall.copy(color = KenjiColors.Frozen),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
 
         KenjiCapsuleButton(
             text = "Close",
@@ -2958,11 +2961,19 @@ private fun BacklogMakeupSheetContent(
                 onSelectLogSource = { logSource = it },
             )
 
-            if (logSource == LogSource.CUSTOM_TIME) {
+            AnimatedVisibility(
+                visible = logSource == LogSource.CUSTOM_TIME,
+                enter = fadeIn(tween(150)) + expandVertically(
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 224f),
+                ),
+                exit = fadeOut(tween(120)) + shrinkVertically(
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 224f),
+                ),
+            ) {
                 MorphingNoteAndTimeRow(
                     noteText = "",
                     onNoteChange = {},
-                    logSource = logSource,
+                    logSource = LogSource.CUSTOM_TIME,
                     customTimeIst = customTimeIst,
                     onCustomTimeChange = { customTimeIst = it },
                     showNoteField = false,
@@ -3043,7 +3054,10 @@ private fun TodayLoggedTimelineSheetContent(
     val sorted = remember(sessions) {
         sessions.filter { it.deletedAtMs == null }.sortedByDescending { it.loggedAtMs }
     }
-    val hasAny = sorted.isNotEmpty() || ankiSnapshots.isNotEmpty()
+    val activeAnkiSnapshots = remember(ankiSnapshots) {
+        ankiSnapshots.filter { it.durationSec > 0 || it.reviewCount > 0 || it.newCount > 0 }
+    }
+    val hasAny = sorted.isNotEmpty() || activeAnkiSnapshots.isNotEmpty()
 
     Column(
         modifier = Modifier
@@ -3068,7 +3082,7 @@ private fun TodayLoggedTimelineSheetContent(
             )
         } else {
             KenjiInsetGroup(cornerRadius = 16.dp) {
-                ankiSnapshots.forEachIndexed { idx, snap ->
+                activeAnkiSnapshots.forEachIndexed { idx, snap ->
                     val displayDeck = AnkiDeckMapper.toDisplayName(snap.deckName)
                     val ankiMin = (snap.durationSec / 60).coerceAtLeast(if (snap.reviewCount > 0) 1 else 0)
                     Row(
@@ -3111,7 +3125,7 @@ private fun TodayLoggedTimelineSheetContent(
                             )
                         }
                     }
-                    if (idx < ankiSnapshots.lastIndex || sorted.isNotEmpty()) KenjiHairlineDivider()
+                    if (idx < activeAnkiSnapshots.lastIndex || sorted.isNotEmpty()) KenjiHairlineDivider()
                 }
                 sorted.forEachIndexed { idx, s ->
                     val title = when {

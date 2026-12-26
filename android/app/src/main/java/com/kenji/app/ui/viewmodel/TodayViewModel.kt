@@ -500,10 +500,34 @@ class TodayViewModel(
             chapterId = chapterId,
             note = note
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            appContext.startForegroundService(intent)
-        } else {
-            appContext.startService(intent)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                appContext.startForegroundService(intent)
+            } else {
+                appContext.startService(intent)
+            }
+        } catch (_: SecurityException) {
+            viewModelScope.launch {
+                settingsDataStore.saveActiveTimer(
+                    startedAtMs = System.currentTimeMillis(),
+                    kind = kind.name,
+                    subjectId = subjectId,
+                    chapterId = chapterId,
+                    startDateIst = clock.todayIst().iso,
+                    note = note
+                )
+            }
+        } catch (_: IllegalStateException) {
+            viewModelScope.launch {
+                settingsDataStore.saveActiveTimer(
+                    startedAtMs = System.currentTimeMillis(),
+                    kind = kind.name,
+                    subjectId = subjectId,
+                    chapterId = chapterId,
+                    startDateIst = clock.todayIst().iso,
+                    note = note
+                )
+            }
         }
     }
 

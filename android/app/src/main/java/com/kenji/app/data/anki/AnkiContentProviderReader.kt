@@ -105,7 +105,14 @@ object AnkiDeckMapper {
             }
         }
 
-        return phaseMatched.ifEmpty { nonDefault }
+        val filtered = phaseMatched.ifEmpty { nonDefault }
+        val leafDecks = filtered.filter { deck ->
+            val prefix = "${deck.deckName}::"
+            filtered.none { other -> other !== deck && other.deckName.startsWith(prefix) }
+        }
+        return leafDecks
+            .ifEmpty { filtered }
+            .distinctBy { toDisplayName(it.deckName) }
     }
 
     private fun isKoreanDeck(lowerName: String): Boolean =

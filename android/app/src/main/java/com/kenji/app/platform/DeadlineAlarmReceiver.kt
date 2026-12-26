@@ -96,7 +96,7 @@ class DeadlineAlarmReceiver : BroadcastReceiver() {
         }
 
         val notification = NotificationCompat.Builder(context, KenjiApplication.CHANNEL_DEADLINES)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_kenji)
             .setContentTitle("$prefix · $title")
             .setContentText("Open Kenji to verify your CBSE form checklist.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
