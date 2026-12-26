@@ -7,7 +7,7 @@
     {
       "binding": "DB",
       "database_name": "kenji-db",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "2a7f23a4-7ad7-4d89-92b3-0da4a7961c4d",
       "migrations_dir": "migrations"
     }
   ]
