@@ -13,7 +13,7 @@ import androidx.room.RoomDatabase
         PendingMutationEntity::class,
     ],
     version = 1,
-    exportSchema = true,
+    exportSchema = false,
 )
 abstract class KenjiDatabase : RoomDatabase() {
     abstract fun kenjiDao(): KenjiDao
