@@ -37,7 +37,6 @@ import com.kenji.app.ui.viewmodel.ProgressUiState
 import com.kenji.app.ui.viewmodel.SettingsUiState
 import com.kenji.app.ui.viewmodel.StudySegment
 import com.kenji.app.ui.viewmodel.StudyUiState
-import com.kenji.app.ui.viewmodel.TierBlockTemplate
 import com.kenji.app.ui.viewmodel.TodayUiState
 import com.kenji.domain.engine.PenOverScreenSummary
 import com.kenji.domain.engine.StreakEvaluation
@@ -179,11 +178,6 @@ private fun PreviewTodayScreen() {
                     ankiTotalDurationSec = 14 * 60,
                     ankiTotalReviews = 120,
                     ankiTotalNewCards = 15,
-                    tierBlockTemplates = listOf(
-                        TierBlockTemplate("t2_morning_anki", "Morning Anki", 12),
-                        TierBlockTemplate("t2_walks_audio", "Walks Audio", 55),
-                        TierBlockTemplate("t2_lunch_input", "Lunch Input", 20)
-                    ),
                     langBlocks = listOf(
                         LangBlockCompletionEntity(
                             id = "lb-1",
@@ -223,8 +217,8 @@ private fun PreviewTodayScreen() {
                         immersionLoggedSec = 0,
                     ),
                 ),
-                onQuickLog = { _, _, _, _, _, _, _, _, _, _ -> },
-                onConfirmBlock = { _, _ -> },
+                onQuickLog = { _, _, _, _, _, _, _, _, _, _, _ -> },
+                onConfirmBlock = { _, _, _ -> },
                 onStartTimer = { _, _, _, _ -> },
                 onStopAndSaveTimer = {},
                 onDiscardTimer = {},

@@ -1,0 +1,224 @@
+package com.kenji.app.platform
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.kenji.app.KenjiApplication
+import com.kenji.app.MainActivity
+import com.kenji.app.R
+import com.kenji.app.data.anki.AnkiContentProviderReader
+import com.kenji.app.data.local.entity.ScheduleBlockEntity
+import com.kenji.domain.model.DayMode
+import com.kenji.domain.model.IstDate
+import com.kenji.domain.model.Pillar
+import com.kenji.domain.model.SessionKind
+import com.kenji.domain.model.SubjectId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+class ScheduleAlarmReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent?) {
+        val action = intent?.action ?: return
+        val app = context.applicationContext as? KenjiApplication ?: return
+        val container = app.container
+
+        when (action) {
+            ACTION_SCHEDULE_PING -> {
+                val blockId = intent.getStringExtra(EXTRA_BLOCK_ID) ?: return
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val todayIst = container.clock.todayIst()
+                        val block = container.database.scheduleBlockDao().getById(blockId)
+                        if (block != null && shouldNotify(container, block, todayIst)) {
+                            postScheduleNotification(context, block)
+                        }
+                        container.scheduleAlarmScheduler.rescheduleAll()
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
+            ACTION_QUICK_CONFIRM -> {
+                val blockId = intent.getStringExtra(EXTRA_BLOCK_ID) ?: return
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val todayIst = container.clock.todayIst()
+                        val block = container.database.scheduleBlockDao().getById(blockId)
+                        if (block != null) {
+                            val pillar = runCatching { Pillar.valueOf(block.pillar) }.getOrDefault(Pillar.OTHER)
+                            val kind = runCatching { SessionKind.valueOf(block.defaultKind) }.getOrDefault(SessionKind.CUSTOM)
+                            val subjectId = if (pillar == Pillar.CBSE) SubjectId("041") else null
+                            val overrideMs = IstDate.epochMsAtIstTime(todayIst, block.startTimeIst)
+                            container.todayRepository.logStudySession(
+                                date = todayIst,
+                                pillar = pillar,
+                                subjectId = subjectId,
+                                chapterId = null,
+                                kind = kind,
+                                durationSec = block.targetMin.coerceAtLeast(1) * 60,
+                                penVerified = kind.isPenVerified(),
+                                modeTag = DayMode.NORMAL,
+                                scheduledBlockId = block.id,
+                                loggedAtMsOverride = overrideMs
+                            )
+                            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                            nm?.cancel(ScheduleAlarmScheduler.requestCodeFor(block.id))
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        container.scheduleAlarmScheduler.rescheduleAll()
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun shouldNotify(
+        container: com.kenji.app.di.AppContainer,
+        block: ScheduleBlockEntity,
+        todayIst: IstDate
+    ): Boolean {
+        if (!block.isEnabled || block.deletedAtMs != null) return false
+        val matchesDay = when (block.daysMask.uppercase()) {
+            "WEEKEND" -> todayIst.isWeekend()
+            "WEEKDAY" -> !todayIst.isWeekend()
+            else -> true
+        }
+        if (!matchesDay) return false
+
+        val dailyState = container.database.dailyStateDao().getByDate(todayIst.iso)
+        if (dailyState?.dayMode == DayMode.REST.name) return false
+
+        val sessions = container.database.studySessionDao().getByDate(todayIst.iso)
+        if (sessions.any { it.modeTag == DayMode.REST.name }) return false
+
+        val loggedSec = sessions
+            .filter { it.scheduledBlockId == block.id }
+            .sumOf { it.durationSec }
+        val thresholdSec = (block.targetMin * 60 * 8) / 10
+        return loggedSec < thresholdSec
+    }
+
+    private fun postScheduleNotification(context: Context, block: ScheduleBlockEntity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        val notifId = ScheduleAlarmScheduler.requestCodeFor(block.id)
+        val (title, body) = copyForBlock(block)
+
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_START_TAB, "today")
+        }
+        val tapPending = PendingIntent.getActivity(
+            context,
+            notifId,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val confirmIntent = Intent(context, ScheduleAlarmReceiver::class.java).apply {
+            action = ACTION_QUICK_CONFIRM
+            putExtra(EXTRA_BLOCK_ID, block.id)
+        }
+        val confirmPending = PendingIntent.getBroadcast(
+            context,
+            notifId + 10_000,
+            confirmIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, KenjiApplication.CHANNEL_SCHEDULE)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(tapPending)
+            .addAction(0, "Confirm ${block.targetMin}m", confirmPending)
+
+        if (block.defaultKind == SessionKind.ANKI.name) {
+            val ankiIntent = context.packageManager
+                .getLaunchIntentForPackage(AnkiContentProviderReader.ANKI_PACKAGE)
+                ?: tapIntent
+            val ankiPending = PendingIntent.getActivity(
+                context,
+                notifId + 20_000,
+                ankiIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Open Anki", ankiPending)
+        } else {
+            val timerIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_START_TAB, "today")
+                putExtra(EXTRA_OPEN_TIMER, true)
+            }
+            val timerPending = PendingIntent.getActivity(
+                context,
+                notifId + 20_000,
+                timerIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Start Timer", timerPending)
+        }
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        nm?.notify(notifId, builder.build())
+    }
+
+    private fun copyForBlock(block: ScheduleBlockEntity): Pair<String, String> = when (block.id) {
+        "sched_morning_anki" -> "7:00 AM · Morning Korean Anki (12m)" to
+            "Due reviews first keeps your streak effortless."
+        "sched_walks_audio" -> "8:30 AM · Walks Audio" to
+            "Replay audio you already watched—zero extra desk time."
+        "sched_midday_cbse" -> "11:00 AM · CBSE Core (Pen > Screen)" to
+            "Start with 15m of Math pen-solving. Momentum follows."
+        "sched_lunch_reading" -> "1:30 PM · Lunch Audio-First Reading" to
+            "Listen along once, then tap unknown words with Yomitan."
+        "sched_evening_pc" -> "5:30 PM · Evening PC Immersion" to
+            "25–30m of Korean CI + 5m shadowing. Keep it light."
+        "sched_night_anki" -> "9:30 PM · Pre-Sleep Anki Wrap" to
+            "10m to clear any leftover cards before bed."
+        else -> "${block.startTimeIst} · ${block.title} (${block.targetMin}m)" to
+            "Ready when you are—even 5 minutes counts."
+    }
+
+    companion object {
+        const val ACTION_SCHEDULE_PING = "com.kenji.app.ACTION_SCHEDULE_PING"
+        const val ACTION_QUICK_CONFIRM = "com.kenji.app.ACTION_QUICK_CONFIRM"
+        const val EXTRA_BLOCK_ID = "schedule_block_id"
+        const val EXTRA_START_TAB = "extra_start_tab"
+        const val EXTRA_OPEN_TIMER = "extra_open_timer"
+    }
+}

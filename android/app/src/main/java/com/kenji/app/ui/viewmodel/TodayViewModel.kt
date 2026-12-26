@@ -64,12 +64,6 @@ import java.time.Instant
 import java.time.LocalTime
 import java.util.UUID
 
-data class TierBlockTemplate(
-    val key: String,
-    val label: String,
-    val defaultMinutes: Int
-)
-
 data class ActiveDeadlineBanner(
     val entity: DeadlineEntity,
     val severity: DeadlineSeverity,
@@ -114,7 +108,6 @@ data class TodayUiState(
     val comebackRemainingDays: Int = 0,
     val langBlocks: List<LangBlockCompletionEntity> = emptyList(),
     val scheduleBlocks: List<ScheduleBlockEntity> = emptyList(),
-    val tierBlockTemplates: List<TierBlockTemplate> = emptyList(),
     val activeDeadlines: List<ActiveDeadlineBanner> = emptyList(),
     val errorsDueCount: Int = 0,
     val schedulePlan: TodaySchedulePlan = TodaySchedulePlanner.plan(
@@ -136,12 +129,11 @@ data class TodayUiState(
     ),
     val timerRunning: Boolean = false,
     val timerStartedAtMs: Long? = null,
-    val timerElapsedSec: Int = 0,
     val timerKind: SessionKind = SessionKind.SOLVE_PEN,
     val timerSubjectId: String? = null,
     val timerChapterId: String? = null,
     val timerStartDateIst: String? = null,
-    val statusMessage: String? = null
+    val nowIstMinuteOfDay: Int = 12 * 60
 ) {
     val forceZeroNewCards: Boolean
         get() = brakeState == AnkiBrakeState.NEW_CARDS_LOCKED || comebackRemainingDays > 0
@@ -167,8 +159,7 @@ class TodayViewModel(
     private val transientState = MutableStateFlow(TransientTodayState())
 
     private data class TransientTodayState(
-        val ankiReadResult: AnkiReadResult? = null,
-        val statusMessage: String? = null
+        val ankiReadResult: AnkiReadResult? = null
     )
 
     init {
@@ -316,11 +307,6 @@ class TodayViewModel(
         }
 
         val timerStarted = sec.settings.timerStartedAtMs
-        val timerElapsedSec = if (timerStarted != null) {
-            ((clock.nowEpochMs() - timerStarted) / 1000L).toInt().coerceAtLeast(0)
-        } else {
-            0
-        }
         val timerKind = sec.settings.timerKind
             ?.let { runCatching { SessionKind.valueOf(it) }.getOrNull() }
             ?: SessionKind.SOLVE_PEN
@@ -400,19 +386,17 @@ class TodayViewModel(
             comebackRemainingDays = comebackDays,
             langBlocks = core.langBlocks,
             scheduleBlocks = meta.scheduleBlocks,
-            tierBlockTemplates = blockTemplatesFor(tier, dayMode, todayIst.isWeekend()),
             activeDeadlines = activeDeadlines,
             errorsDueCount = sec.dueCount,
             schedulePlan = schedulePlan,
             streakEvaluation = streakEvaluation,
             timerRunning = timerStarted != null,
             timerStartedAtMs = timerStarted,
-            timerElapsedSec = timerElapsedSec,
             timerKind = timerKind,
             timerSubjectId = sec.settings.timerSubjectId,
             timerChapterId = sec.settings.timerChapterId,
             timerStartDateIst = sec.settings.timerStartDateIst,
-            statusMessage = meta.transient.statusMessage
+            nowIstMinuteOfDay = nowIstTime.hour * 60 + nowIstTime.minute
         )
     }.stateIn(
         scope = viewModelScope,
@@ -432,14 +416,6 @@ class TodayViewModel(
         }
     }
 
-    fun setDayMode(mode: DayMode) {
-        val currentDate = todayIstFlow.value
-        viewModelScope.launch {
-            todayRepository.setDayMode(currentDate, mode)
-            SyncWorker.enqueueImmediate(appContext)
-        }
-    }
-
     fun quickLog(
         pillar: Pillar,
         subjectId: SubjectId?,
@@ -450,7 +426,8 @@ class TodayViewModel(
         modeTag: DayMode = DayMode.NORMAL,
         customLabel: String? = null,
         note: String = "",
-        scheduledBlockId: String? = null
+        scheduledBlockId: String? = null,
+        loggedAtMsOverride: Long? = null
     ) {
         if (durationMin <= 0) return
         val currentDate = todayIstFlow.value
@@ -466,25 +443,12 @@ class TodayViewModel(
                 modeTag = modeTag,
                 customLabel = customLabel,
                 note = note,
-                scheduledBlockId = scheduledBlockId
+                scheduledBlockId = scheduledBlockId,
+                loggedAtMsOverride = loggedAtMsOverride
             )
             refreshStreak(currentDate)
             SyncWorker.enqueueImmediate(appContext)
         }
-    }
-
-    fun logThirtyMinSolve() {
-        val next = uiState.value.nextAttackChapter
-        val subjectId = next?.subjectId?.let { SubjectId(it) } ?: SubjectId("041")
-        val chapterId = next?.id?.let { ChapterId(it) }
-        quickLog(
-            pillar = Pillar.CBSE,
-            subjectId = subjectId,
-            chapterId = chapterId,
-            kind = SessionKind.SOLVE_PEN,
-            durationMin = 30,
-            penVerified = true
-        )
     }
 
     fun startTimer(
@@ -545,17 +509,6 @@ class TodayViewModel(
         appContext.startService(StudyTimerService.stopIntent(appContext))
     }
 
-    fun toggleLangBlock(blockKey: String, defaultMinutes: Int) {
-        val currentDate = todayIstFlow.value
-        viewModelScope.launch {
-            val existing = uiState.value.langBlocks.firstOrNull { it.blockKey == blockKey }
-            val nextCompleted = !(existing?.completed ?: false)
-            val durationSec = if (nextCompleted) (existing?.durationSec?.takeIf { it > 0 } ?: defaultMinutes * 60) else 0
-            todayRepository.toggleLangBlock(currentDate, blockKey, nextCompleted, durationSec)
-            SyncWorker.enqueueImmediate(appContext)
-        }
-    }
-
     fun logManualAnki(
         deckName: String,
         durationMin: Int,
@@ -583,7 +536,11 @@ class TodayViewModel(
         }
     }
 
-    fun confirmScheduleBlock(block: TodayScheduleBlock, modeTag: DayMode = DayMode.NORMAL) {
+    fun confirmScheduleBlock(
+        block: TodayScheduleBlock,
+        modeTag: DayMode = DayMode.NORMAL,
+        loggedAtMsOverride: Long? = null
+    ) {
         val remainingMin = ((block.targetSec - block.loggedSec).coerceAtLeast(60) / 60).coerceAtLeast(1)
         val blockId = block.id.ifBlank { null }
         when {
@@ -607,7 +564,8 @@ class TodayViewModel(
                         durationSec = remainingMin * 60,
                         penVerified = false,
                         modeTag = modeTag,
-                        scheduledBlockId = blockId
+                        scheduledBlockId = blockId,
+                        loggedAtMsOverride = loggedAtMsOverride
                     )
                     refreshStreak(currentDate)
                     SyncWorker.enqueueImmediate(appContext)
@@ -625,7 +583,8 @@ class TodayViewModel(
                     durationMin = remainingMin,
                     penVerified = block.defaultKind.isPenVerified(),
                     modeTag = modeTag,
-                    scheduledBlockId = blockId
+                    scheduledBlockId = blockId,
+                    loggedAtMsOverride = loggedAtMsOverride
                 )
             }
             else -> {
@@ -637,14 +596,11 @@ class TodayViewModel(
                     durationMin = remainingMin,
                     penVerified = false,
                     modeTag = modeTag,
-                    scheduledBlockId = blockId
+                    scheduledBlockId = blockId,
+                    loggedAtMsOverride = loggedAtMsOverride
                 )
             }
         }
-    }
-
-    fun logBacklogBlock(block: TodayScheduleBlock, modeTag: DayMode = DayMode.NORMAL) {
-        confirmScheduleBlock(block, modeTag)
     }
 
     fun saveScheduleBlock(
@@ -707,66 +663,6 @@ class TodayViewModel(
         viewModelScope.launch {
             todayRepository.acknowledgeDeadline(deadlineId)
             SyncWorker.enqueueImmediate(appContext)
-        }
-    }
-
-    fun softDeleteSession(sessionId: String) {
-        viewModelScope.launch {
-            todayRepository.softDeleteStudySession(sessionId)
-            refreshStreak()
-            SyncWorker.enqueueImmediate(appContext)
-        }
-    }
-
-    fun clearStatusMessage() {
-        transientState.update { it.copy(statusMessage = null) }
-    }
-
-    private fun blockTemplatesFor(
-        tier: ScheduleTier,
-        dayMode: DayMode,
-        isWeekend: Boolean
-    ): List<TierBlockTemplate> = when (dayMode) {
-        DayMode.REST -> listOf(
-            TierBlockTemplate("commute_audio_opt", "Optional Commute Audio", 20)
-        )
-        DayMode.FLOOR -> listOf(
-            TierBlockTemplate("floor_anki_2m", "2-Min Floor (Anki >= 1 card)", 2)
-        )
-        DayMode.CRUNCH -> listOf(
-            TierBlockTemplate("crunch_anki_due", "Anki Due Reviews Only", 15),
-            TierBlockTemplate("crunch_commute_audio", "Commute Audio", 30)
-        )
-        DayMode.NORMAL -> when (tier) {
-            ScheduleTier.TIER_2_PRE_JOB -> if (isWeekend) {
-                listOf(
-                    TierBlockTemplate("wknd_anki", "Morning Anki", 15),
-                    TierBlockTemplate("wknd_walks_audio", "Walks Audio", 55),
-                    TierBlockTemplate("wknd_input", "Focused Input", 40)
-                )
-            } else {
-                listOf(
-                    TierBlockTemplate("t2_morning_anki", "Morning Anki", 12),
-                    TierBlockTemplate("t2_walks_audio", "Walks Audio", 55),
-                    TierBlockTemplate("t2_lunch_input", "Lunch Input", 20),
-                    TierBlockTemplate("t2_evening_pc", "Evening PC Study", 30),
-                    TierBlockTemplate("t2_presleep_anki", "Pre-sleep Anki", 10)
-                )
-            }
-            ScheduleTier.TIER_1_JOB_CBSE -> if (isWeekend) {
-                listOf(
-                    TierBlockTemplate("t1_wknd_anki", "Morning Anki", 15),
-                    TierBlockTemplate("t1_wknd_walks", "Walks Audio", 45),
-                    TierBlockTemplate("t1_wknd_input", "Weekend Input", 45)
-                )
-            } else {
-                listOf(
-                    TierBlockTemplate("t1_morning_anki", "Morning Anki", 12),
-                    TierBlockTemplate("t1_commute_audio", "Commute Audio", 40),
-                    TierBlockTemplate("t1_lunch_input", "Lunch Input", 20),
-                    TierBlockTemplate("t1_presleep_anki", "Pre-sleep Anki", 10)
-                )
-            }
         }
     }
 

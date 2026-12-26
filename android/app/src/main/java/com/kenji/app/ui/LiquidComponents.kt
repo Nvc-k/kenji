@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -59,7 +60,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -68,13 +68,26 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.SemanticsModifierNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -207,54 +220,95 @@ fun Modifier.opaqueGlassCard(
 fun Modifier.liquidPress(
     enabled: Boolean = true,
     onClick: () -> Unit,
-): Modifier = composed {
-    val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.965f else 1f,
-        animationSpec = KenjiMotion.PressSpring,
-        label = "liquid_press_scale",
-    )
-    val overlayAlpha by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.05f else 0f,
-        animationSpec = KenjiMotion.PressSpring,
-        label = "liquid_press_overlay",
-    )
-    this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-        .drawWithContent {
-            drawContent()
-            if (overlayAlpha > 0.001f) {
-                drawRect(Color.White.copy(alpha = overlayAlpha))
-            }
-        }
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            enabled = enabled,
-        ) {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onClick()
-        }
+): Modifier = this then LiquidPressElement(enabled = enabled, onClick = onClick)
+
+private data class LiquidPressElement(
+    val enabled: Boolean,
+    val onClick: () -> Unit,
+) : ModifierNodeElement<LiquidPressNode>() {
+    override fun create(): LiquidPressNode = LiquidPressNode(enabled = enabled, onClick = onClick)
+
+    override fun update(node: LiquidPressNode) {
+        node.update(enabled = enabled, onClick = onClick)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "liquidPress"
+        properties["enabled"] = enabled
+    }
 }
 
-fun Modifier.liquidPress(
-    interactionSource: MutableInteractionSource,
-    enabled: Boolean = true,
-): Modifier = composed {
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.965f else 1f,
-        animationSpec = KenjiMotion.PressSpring,
-        label = "liquid_press_scale_legacy",
-    )
-    this.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
+private class LiquidPressNode(
+    var enabled: Boolean,
+    var onClick: () -> Unit,
+) : DelegatingNode(),
+    DrawModifierNode,
+    CompositionLocalConsumerModifierNode,
+    SemanticsModifierNode {
+
+    private val scaleAnim = Animatable(1f)
+    private val overlayAnim = Animatable(0f)
+
+    init {
+        delegate(
+            SuspendingPointerInputModifierNode {
+                detectTapGestures(
+                    onPress = {
+                        if (!enabled) return@detectTapGestures
+                        val pressScale = coroutineScope.launch {
+                            scaleAnim.animateTo(0.965f, KenjiMotion.PressSpring) { invalidateDraw() }
+                        }
+                        val pressOverlay = coroutineScope.launch {
+                            overlayAnim.animateTo(0.05f, KenjiMotion.PressSpring) { invalidateDraw() }
+                        }
+                        tryAwaitRelease()
+                        pressScale.cancel()
+                        pressOverlay.cancel()
+                        coroutineScope.launch {
+                            scaleAnim.animateTo(1f, KenjiMotion.PressSpring) { invalidateDraw() }
+                        }
+                        coroutineScope.launch {
+                            overlayAnim.animateTo(0f, KenjiMotion.PressSpring) { invalidateDraw() }
+                        }
+                    },
+                    onTap = {
+                        if (!enabled) return@detectTapGestures
+                        currentValueOf(LocalHapticFeedback)
+                            .performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    },
+                )
+            },
+        )
+    }
+
+    fun update(enabled: Boolean, onClick: () -> Unit) {
+        this.enabled = enabled
+        this.onClick = onClick
+    }
+
+    override fun ContentDrawScope.draw() {
+        val scaleValue = scaleAnim.value
+        if (scaleValue != 1f) {
+            scale(scaleX = scaleValue, scaleY = scaleValue, pivot = center) {
+                this@draw.drawContent()
+            }
+        } else {
+            drawContent()
+        }
+        val alpha = overlayAnim.value
+        if (alpha > 0.001f) {
+            drawRect(Color.White.copy(alpha = alpha))
+        }
+    }
+
+    override fun SemanticsPropertyReceiver.applySemantics() {
+        if (enabled) {
+            onClick {
+                this@LiquidPressNode.onClick()
+                true
+            }
+        }
     }
 }
 
@@ -456,15 +510,19 @@ fun KenjiCapsuleButton(
     onClick: () -> Unit,
     isPrimary: Boolean = true,
     enabled: Boolean = true,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
     modifier: Modifier = Modifier,
 ) {
     val bgColor = when {
         !enabled -> KenjiColors.SurfaceCard
+        containerColor != null -> containerColor
         isPrimary -> KenjiColors.Primary
         else -> KenjiColors.SurfaceElevated
     }
     val textColor = when {
         !enabled -> KenjiColors.Muted
+        contentColor != null -> contentColor
         isPrimary -> KenjiColors.OnPrimary
         else -> KenjiColors.Primary
     }

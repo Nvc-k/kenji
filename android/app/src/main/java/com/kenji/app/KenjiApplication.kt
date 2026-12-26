@@ -6,6 +6,9 @@ import android.app.NotificationManager
 import android.os.Build
 import com.kenji.app.data.sync.SyncWorker
 import com.kenji.app.di.AppContainer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class KenjiApplication : Application() {
 
@@ -17,6 +20,9 @@ class KenjiApplication : Application() {
         container = AppContainer(this)
         createNotificationChannels()
         SyncWorker.schedulePeriodic(this)
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { container.scheduleAlarmScheduler.rescheduleAll() }
+        }
     }
 
     private fun createNotificationChannels() {
@@ -40,11 +46,20 @@ class KenjiApplication : Application() {
             description = "Escalating reminders for CBSE Supplementary & Private Candidate windows"
         }
 
-        nm.createNotificationChannels(listOf(timerChannel, deadlineChannel))
+        val scheduleChannel = NotificationChannel(
+            CHANNEL_SCHEDULE,
+            "Study Schedule",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Gentle reminders for scheduled CBSE and language study blocks"
+        }
+
+        nm.createNotificationChannels(listOf(timerChannel, deadlineChannel, scheduleChannel))
     }
 
     companion object {
         const val CHANNEL_TIMER = "kenji_timer"
         const val CHANNEL_DEADLINES = "kenji_deadlines"
+        const val CHANNEL_SCHEDULE = "kenji_schedule"
     }
 }

@@ -52,7 +52,8 @@ class TodayRepository(
     private val ankiReader: AnkiContentProviderReader,
     private val guardrailCoordinator: AnkiGuardrailCoordinator,
     private val outboxEnqueuer: OutboxEnqueuer,
-    private val clock: IstClock
+    private val clock: IstClock,
+    private val onScheduleChanged: suspend () -> Unit = {}
 ) {
     private val _ankiLiveSummary = MutableStateFlow(
         AnkiLiveSummary(
@@ -227,14 +228,16 @@ class TodayRepository(
         modeTag: DayMode = DayMode.NORMAL,
         customLabel: String? = null,
         note: String = "",
-        scheduledBlockId: String? = null
+        scheduledBlockId: String? = null,
+        loggedAtMsOverride: Long? = null
     ): StudySessionEntity {
         require(durationSec >= 0) { "durationSec must be non-negative" }
         val todayIst = clock.todayIst()
         return db.withTransaction {
             ensureDailyState(date)
             val nowMs = clock.nowEpochMs()
-            val hourIst = Instant.ofEpochMilli(nowMs).atZone(IstDate.IST_ZONE).hour
+            val effectiveLoggedAtMs = loggedAtMsOverride ?: nowMs
+            val hourIst = Instant.ofEpochMilli(effectiveLoggedAtMs).atZone(IstDate.IST_ZONE).hour
             val entity = StudySessionEntity(
                 id = UUID.randomUUID().toString(),
                 date = date.iso,
@@ -244,7 +247,7 @@ class TodayRepository(
                 mode = kind.name,
                 durationSec = durationSec,
                 penVerified = penVerified,
-                loggedAtMs = nowMs,
+                loggedAtMs = effectiveLoggedAtMs,
                 loggedHourIst = hourIst,
                 modeTag = modeTag.name,
                 customLabel = customLabel?.takeIf { it.isNotBlank() },
@@ -462,6 +465,7 @@ class TodayRepository(
                 createdAtMs = nowMs
             )
         }
+        onScheduleChanged()
     }
 
     suspend fun toggleScheduleBlock(blockId: String, enabled: Boolean) {
@@ -482,6 +486,7 @@ class TodayRepository(
                 createdAtMs = nowMs
             )
         }
+        onScheduleChanged()
     }
 
     suspend fun moveScheduleBlock(blockId: String, moveUp: Boolean) {
@@ -533,6 +538,7 @@ class TodayRepository(
                 createdAtMs = nowMs
             )
         }
+        onScheduleChanged()
     }
 
     suspend fun logManualAnki(

@@ -2,7 +2,6 @@ package com.kenji.app.ui.today
 
 import android.content.Intent
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -12,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,8 +44,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -55,18 +61,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowDown
 import com.composables.icons.lucide.ArrowUp
+import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.CalendarClock
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.CircleAlert
 import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Flame
+import com.composables.icons.lucide.Headphones
+import com.composables.icons.lucide.Layers
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.NotebookPen
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.RotateCcw
 import com.composables.icons.lucide.Shield
 import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Trash2
+import com.composables.icons.lucide.Wrench
 import com.kenji.app.data.anki.AnkiContentProviderReader
 import com.kenji.app.data.anki.AnkiDeckMapper
 import com.kenji.app.data.anki.AnkiDeckStatus
@@ -78,7 +90,6 @@ import com.kenji.app.ui.KenjiColors
 import com.kenji.app.ui.KenjiFormatters
 import com.kenji.app.ui.KenjiHairlineDivider
 import com.kenji.app.ui.KenjiInsetGroup
-import com.kenji.app.ui.KenjiMotion
 import com.kenji.app.ui.KenjiSegmentedControl
 import com.kenji.app.ui.KenjiSheetOverlay
 import com.kenji.app.ui.KenjiTabular
@@ -99,6 +110,7 @@ import com.kenji.domain.model.AnkiBrakeState
 import com.kenji.domain.model.ChapterId
 import com.kenji.domain.model.DayMode
 import com.kenji.domain.model.DeadlineSeverity
+import com.kenji.domain.model.IstDate
 import com.kenji.domain.model.Pillar
 import com.kenji.domain.model.SessionKind
 import com.kenji.domain.model.SubjectId
@@ -106,11 +118,24 @@ import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.sin
 
 private data class SubjectChipOption(val id: String, val label: String)
-private data class KindChipOption(val label: String, val kind: SessionKind)
-private data class OtherPresetOption(val key: String, val label: String, val kind: SessionKind)
+private data class ActivityRowOption(
+    val key: String,
+    val title: String,
+    val hint: String,
+    val kind: SessionKind,
+    val icon: ImageVector,
+    val isWarning: Boolean = false,
+)
 private data class ModeTagOption(val label: String, val mode: DayMode)
+private enum class TimerModeTab(val label: String, val kind: SessionKind, val defaultTargetSec: Int) {
+    PEN("Pen > Screen", SessionKind.SOLVE_PEN, 60 * 60),
+    MOCK("3-hr Mock", SessionKind.MOCK, 180 * 60),
+    LANGUAGE("Language", SessionKind.IMMERSION, 30 * 60),
+}
 
 private val CBSE_SUBJECT_OPTIONS = listOf(
     SubjectChipOption("041", "Math"),
@@ -121,30 +146,29 @@ private val CBSE_SUBJECT_OPTIONS = listOf(
     SubjectChipOption("049", "Paint"),
 )
 
-private val CBSE_MODE_OPTIONS = listOf(
-    KindChipOption("Solve (Pen)", SessionKind.SOLVE_PEN),
-    KindChipOption("Solve (No Pen)", SessionKind.SOLVE_NO_PEN),
-    KindChipOption("Video", SessionKind.VIDEO),
-    KindChipOption("Mock Exam", SessionKind.MOCK),
-    KindChipOption("Review", SessionKind.REVIEW),
-    KindChipOption("NCERT / Formula", SessionKind.CONCEPT),
-    KindChipOption("Custom", SessionKind.CUSTOM),
+private val CBSE_ACTIVITY_OPTIONS = listOf(
+    ActivityRowOption("solve_pen", "Pen > Screen", "Written problem solving (counts 2:1)", SessionKind.SOLVE_PEN, Lucide.NotebookPen),
+    ActivityRowOption("solve_no_pen", "Mental / Oral", "Reading solutions without pen", SessionKind.SOLVE_NO_PEN, Lucide.BookOpen),
+    ActivityRowOption("video", "Video Lecture", "Requires 2:1 pen solving", SessionKind.VIDEO, Lucide.Play, isWarning = true),
+    ActivityRowOption("mock", "Mock Exam", "Timed paper (counts toward pen)", SessionKind.MOCK, Lucide.Clock),
+    ActivityRowOption("review", "Review / NCERT", "Error log review or NCERT formulas", SessionKind.REVIEW, Lucide.RotateCcw),
+    ActivityRowOption("custom", "Custom", "Other CBSE study", SessionKind.CUSTOM, Lucide.Plus),
 )
 
 private val LANG_ACTIVITY_OPTIONS = listOf(
-    KindChipOption("Anki", SessionKind.ANKI),
-    KindChipOption("Immersion", SessionKind.IMMERSION),
-    KindChipOption("Reading", SessionKind.READING),
-    KindChipOption("Output", SessionKind.OUTPUT),
-    KindChipOption("Custom", SessionKind.CUSTOM),
+    ActivityRowOption("anki", "Anki", "Due reviews first (22m brake)", SessionKind.ANKI, Lucide.Layers),
+    ActivityRowOption("immersion", "Immersion", "Audio-first CI, walks or PC", SessionKind.IMMERSION, Lucide.Headphones),
+    ActivityRowOption("reading", "Reading", "Audio-first text + Yomitan", SessionKind.READING, Lucide.BookOpen),
+    ActivityRowOption("output", "Output", "Shadowing, speaking, or -요 texting", SessionKind.OUTPUT, Lucide.Flame),
+    ActivityRowOption("custom", "Custom", "Other language practice", SessionKind.CUSTOM, Lucide.Plus),
 )
 
-private val OTHER_PRESET_OPTIONS = listOf(
-    OtherPresetOption("reading", "Reading", SessionKind.READING),
-    OtherPresetOption("tooling", "Tooling / Setup", SessionKind.OTHER),
-    OtherPresetOption("exercise", "Exercise", SessionKind.OTHER),
-    OtherPresetOption("planning", "Planning", SessionKind.OTHER),
-    OtherPresetOption("custom", "Custom", SessionKind.CUSTOM),
+private val OTHER_ACTIVITY_OPTIONS = listOf(
+    ActivityRowOption("reading", "Reading", "Non-syllabus reading", SessionKind.READING, Lucide.BookOpen),
+    ActivityRowOption("tooling", "Tooling / Setup", "Anki decks, scripts, or environment", SessionKind.OTHER, Lucide.Wrench),
+    ActivityRowOption("exercise", "Exercise", "Walk, run, or mobility", SessionKind.OTHER, Lucide.Flame),
+    ActivityRowOption("planning", "Planning", "Weekly or exam schedule review", SessionKind.OTHER, Lucide.CalendarClock),
+    ActivityRowOption("custom", "Custom", "Other focused block", SessionKind.CUSTOM, Lucide.Plus),
 )
 
 private val MODE_TAG_OPTIONS = listOf(
@@ -160,8 +184,8 @@ private val SCHEDULE_TARGET_PRESETS = listOf(10, 15, 30, 45, 60, 80)
 @Composable
 fun TodayScreen(
     state: TodayUiState,
-    onQuickLog: (Pillar, SubjectId?, ChapterId?, SessionKind, Int, Boolean, DayMode, String?, String, String?) -> Unit,
-    onConfirmBlock: (TodayScheduleBlock, DayMode) -> Unit,
+    onQuickLog: (Pillar, SubjectId?, ChapterId?, SessionKind, Int, Boolean, DayMode, String?, String, String?, Long?) -> Unit,
+    onConfirmBlock: (TodayScheduleBlock, DayMode, Long?) -> Unit,
     onStartTimer: (SessionKind, String?, String?, String) -> Unit,
     onStopAndSaveTimer: () -> Unit,
     onDiscardTimer: () -> Unit,
@@ -172,7 +196,6 @@ fun TodayScreen(
     onMoveScheduleBlock: (String, Boolean) -> Unit,
     onDeleteScheduleBlock: (String) -> Unit,
     onDismissBacklogBlock: (String) -> Unit = {},
-    onLogBacklogBlock: (TodayScheduleBlock, DayMode) -> Unit = { _, _ -> },
     onRequestAnkiPermission: () -> Unit = {},
     onJumpToErrors: () -> Unit,
     onJumpToStudy: () -> Unit,
@@ -180,7 +203,6 @@ fun TodayScreen(
     modifier: Modifier = Modifier,
 ) {
     var showQuickLogSheet by remember { mutableStateOf(false) }
-    var linkedQuickLogBlock by remember { mutableStateOf<TodayScheduleBlock?>(null) }
     var showAnkiSheet by remember { mutableStateOf(false) }
     var showTimerSheet by remember { mutableStateOf(false) }
     var showBacklogSheet by remember { mutableStateOf(false) }
@@ -201,10 +223,7 @@ fun TodayScreen(
                     state = state,
                     contentPadding = contentPadding,
                     onOpenStreakSheet = { showStreakSheet = true },
-                    onOpenQuickLog = {
-                        linkedQuickLogBlock = null
-                        showQuickLogSheet = true
-                    },
+                    onOpenQuickLog = { showQuickLogSheet = true },
                     onOpenAnkiSheet = { showAnkiSheet = true },
                     onOpenTimerSheet = { showTimerSheet = true },
                     onOpenScheduleSheet = { showScheduleSheet = true },
@@ -214,8 +233,12 @@ fun TodayScreen(
                         if (block.defaultKind == SessionKind.ANKI) {
                             showAnkiSheet = true
                         } else {
-                            onConfirmBlock(block, DayMode.NORMAL)
+                            onConfirmBlock(block, DayMode.NORMAL, null)
                         }
+                    },
+                    onQuickConfirmAtStart = { block ->
+                        val overrideMs = IstDate.epochMsAtIstTime(state.todayIst, block.startTimeIst)
+                        onConfirmBlock(block, DayMode.NORMAL, overrideMs)
                     },
                     onLogDeficitSolve = {
                         val deficitMin = ((state.totalSolveDeficitSec + 59) / 60).coerceAtLeast(15)
@@ -231,6 +254,7 @@ fun TodayScreen(
                             DayMode.NORMAL,
                             null,
                             "",
+                            null,
                             null,
                         )
                     },
@@ -271,8 +295,7 @@ fun TodayScreen(
         ) {
             QuickLogSheetContent(
                 state = state,
-                linkedBlock = linkedQuickLogBlock,
-                onSave = { pillar, subjectId, chapterId, kind, mins, modeTag, customLabel, note, blockId ->
+                onSave = { pillar, subjectId, chapterId, kind, mins, modeTag, customLabel, note, loggedAtMsOverride ->
                     onQuickLog(
                         pillar,
                         subjectId,
@@ -283,7 +306,8 @@ fun TodayScreen(
                         modeTag,
                         customLabel,
                         note,
-                        blockId,
+                        null,
+                        loggedAtMsOverride,
                     )
                     showQuickLogSheet = false
                 },
@@ -329,9 +353,10 @@ fun TodayScreen(
             onDismiss = { showBacklogSheet = false },
         ) {
             BacklogMakeupSheetContent(
+                todayIst = state.todayIst,
                 waitingBlocks = state.schedulePlan.waitingBlocks,
-                onLogNow = { block, modeTag ->
-                    onLogBacklogBlock(block, modeTag)
+                onLogAt = { block, modeTag, overrideMs ->
+                    onConfirmBlock(block, modeTag, overrideMs)
                     if (state.schedulePlan.waitingBlocks.size <= 1) {
                         showBacklogSheet = false
                     }
@@ -482,6 +507,7 @@ private fun LoadedTodayContent(
     onOpenBacklogSheet: () -> Unit,
     onOpenDeadlineSheet: (ActiveDeadlineBanner) -> Unit,
     onConfirmBlock: (TodayScheduleBlock) -> Unit,
+    onQuickConfirmAtStart: (TodayScheduleBlock) -> Unit,
     onLogDeficitSolve: () -> Unit,
     onStopAndSaveTimer: () -> Unit,
     onJumpToErrors: () -> Unit,
@@ -648,8 +674,9 @@ private fun LoadedTodayContent(
 
         // Slot 6: Backlog Strip
         BacklogStrip(
-            waitingCount = state.schedulePlan.waitingBlocks.size,
+            state = state,
             onOpenBacklog = onOpenBacklogSheet,
+            onQuickConfirmAtStart = onQuickConfirmAtStart,
         )
     }
 }
@@ -926,10 +953,57 @@ private fun TimeAwareHeroCard(
                     text = "0 New Cards",
                     style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Terracotta),
                 )
+            } else if (block.defaultKind == SessionKind.ANKI && state.ankiTotalDurationSec > 0) {
+                val ankiMin = state.ankiTotalDurationSec / 60
+                Text(
+                    text = "${ankiMin}m / 22m",
+                    style = KenjiTabularCounter.copy(
+                        color = if (ankiMin >= 20) KenjiColors.Terracotta else KenjiColors.Secondary,
+                    ),
+                )
             }
         }
 
         HeroProgressBar(progress = progress)
+
+        // Inline 2:1 Pen > Screen Balance Bar on CBSE Hero
+        if (block.pillar == Pillar.CBSE && (state.solveSec > 0 || state.videoSec > 0)) {
+            val requiredSolve = state.videoSec * 2
+            val totalRatioBase = (state.solveSec + requiredSolve).coerceAtLeast(1)
+            val solveFraction = (state.solveSec.toFloat() / totalRatioBase.toFloat()).coerceIn(0f, 1f)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Pen ${state.solveSec / 60}m vs 2×Vid ${requiredSolve / 60}m",
+                        style = MaterialTheme.typography.labelSmall.copy(color = KenjiColors.Muted),
+                    )
+                    Text(
+                        text = if (state.totalSolveDeficitSec > 0) "Need ${state.totalSolveDeficitSec / 60}m pen" else "2:1 OK",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = if (state.totalSolveDeficitSec > 0) KenjiColors.Terracotta else KenjiColors.Sage,
+                        ),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(if (state.totalSolveDeficitSec > 0) KenjiColors.TerracottaSurface else KenjiColors.HairlineSubtle),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(solveFraction)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(KenjiColors.Sage),
+                    )
+                }
+            }
+        }
 
         if (state.timerRunning && state.timerStartedAtMs != null) {
             ActiveTimerChip(
@@ -1121,11 +1195,27 @@ private fun SecondaryAnchorRow(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             if (heroIsCbse) {
-                Text(
-                    text = "ANKI & LANG",
-                    style = MaterialTheme.typography.labelSmall.copy(color = KenjiColors.Muted),
-                    maxLines = 1,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "ANKI & LANG",
+                        style = MaterialTheme.typography.labelSmall.copy(color = KenjiColors.Muted),
+                        maxLines = 1,
+                    )
+                    if (state.ankiTotalDurationSec > 0) {
+                        val ankiMin = state.ankiTotalDurationSec / 60
+                        Text(
+                            text = "${ankiMin}/22m",
+                            style = KenjiTabularCounter.copy(
+                                fontSize = 11.sp,
+                                color = if (ankiMin >= 20) KenjiColors.Terracotta else KenjiColors.Secondary,
+                            ),
+                        )
+                    }
+                }
                 val due = state.ankiLiveSummary.totalDueCount
                 val logged = KenjiFormatters.formatDurationShort(state.langLoggedSec)
                 Text(
@@ -1223,51 +1313,114 @@ private fun SecondaryAnchorRow(
 
 @Composable
 private fun BacklogStrip(
-    waitingCount: Int,
+    state: TodayUiState,
     onOpenBacklog: () -> Unit,
+    onQuickConfirmAtStart: (TodayScheduleBlock) -> Unit,
 ) {
-    if (waitingCount > 0) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(KenjiColors.SurfaceElevated)
-                .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(14.dp))
-                .liquidPress(onClick = onOpenBacklog)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "Earlier today waiting ($waitingCount)",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = KenjiColors.Primary,
-                    fontWeight = FontWeight.Medium,
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(
-                imageVector = Lucide.ChevronRight,
-                contentDescription = "Open backlog",
-                tint = KenjiColors.Secondary,
-                modifier = Modifier.size(16.dp),
-            )
+    val waitingBlocks = state.schedulePlan.waitingBlocks
+    val waitingCount = waitingBlocks.size
+
+    when {
+        waitingCount == 1 -> {
+            val single = waitingBlocks.first()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(KenjiColors.SurfaceElevated)
+                    .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(14.dp))
+                    .liquidPress(onClick = onOpenBacklog)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "${single.startTimeIst} · ${single.title}",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = KenjiColors.Primary,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 36.dp)
+                        .clip(CircleShape)
+                        .background(KenjiColors.SageSurface)
+                        .border(1.dp, KenjiColors.SageRim, CircleShape)
+                        .liquidPress { onQuickConfirmAtStart(single) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (single.startTimeIst.isNotBlank()) "At ${single.startTimeIst}" else "Confirm",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = KenjiColors.Sage,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                }
+            }
         }
-    } else {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .padding(horizontal = 4.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Text(
-                text = "All caught up",
-                style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Muted),
-                maxLines = 1,
-            )
+        waitingCount > 1 -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(KenjiColors.SurfaceElevated)
+                    .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(14.dp))
+                    .liquidPress(onClick = onOpenBacklog)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Earlier today waiting ($waitingCount)",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = KenjiColors.Primary,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    imageVector = Lucide.ChevronRight,
+                    contentDescription = "Open backlog",
+                    tint = KenjiColors.Secondary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        else -> {
+            val isEveningWrap = state.nowIstMinuteOfDay >= 21 * 60 + 30
+            val summaryText = if (isEveningWrap) {
+                val cbseMin = state.cbseLoggedSec / 60
+                val langMin = state.langLoggedSec / 60
+                val langName = if (state.languagePhase.name.startsWith("JP")) "Japanese" else "Korean"
+                "Today · ${cbseMin}m CBSE · ${langMin}m $langName"
+            } else {
+                "All caught up"
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = summaryText,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = if (isEveningWrap) KenjiColors.Secondary else KenjiColors.Muted,
+                    ),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -1356,7 +1509,8 @@ private fun StreakSheetContent(
                                     .clip(CircleShape)
                                     .then(
                                         when {
-                                            dot.isRest -> Modifier.background(KenjiColors.SurfaceElevated)
+                                            dot.isRest -> Modifier
+                                                .background(KenjiColors.SurfaceElevated)
                                                 .border(1.5.dp, KenjiColors.Sage, CircleShape)
                                             dot.isActive -> Modifier.background(KenjiColors.Sage)
                                             else -> Modifier.border(1.dp, KenjiColors.HairlineTop, CircleShape)
@@ -1409,7 +1563,6 @@ private fun ScheduleEditorSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = KenjiMotion.expressiveSpring)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1462,7 +1615,7 @@ private fun ScheduleEditorSheetContent(
                     LiquidChip(
                         selected = targetMin == preset,
                         onClick = { targetMin = preset },
-                        minHeight = 40.dp,
+                        minHeight = 44.dp,
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("${preset}m", style = KenjiTabularCounter)
@@ -1507,6 +1660,8 @@ private fun ScheduleEditorSheetContent(
                         showForm = false
                     },
                     enabled = title.isNotBlank() && targetMin > 0,
+                    containerColor = KenjiColors.Sage,
+                    contentColor = KenjiColors.OnPrimary,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -1527,7 +1682,7 @@ private fun ScheduleEditorSheetContent(
                                 daysMask = b.daysMask
                                 showForm = true
                             }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -1555,11 +1710,11 @@ private fun ScheduleEditorSheetContent(
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(44.dp)
                                     .clip(CircleShape)
                                     .liquidPress(enabled = idx > 0) { onMoveBlock(b.id, true) },
                                 contentAlignment = Alignment.Center,
@@ -1568,12 +1723,12 @@ private fun ScheduleEditorSheetContent(
                                     Lucide.ArrowUp,
                                     contentDescription = "Move Up",
                                     tint = if (idx > 0) KenjiColors.Secondary else KenjiColors.Muted,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(15.dp),
                                 )
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(44.dp)
                                     .clip(CircleShape)
                                     .liquidPress(enabled = idx < blocks.lastIndex) { onMoveBlock(b.id, false) },
                                 contentAlignment = Alignment.Center,
@@ -1582,33 +1737,40 @@ private fun ScheduleEditorSheetContent(
                                     Lucide.ArrowDown,
                                     contentDescription = "Move Down",
                                     tint = if (idx < blocks.lastIndex) KenjiColors.Secondary else KenjiColors.Muted,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(15.dp),
                                 )
                             }
                             Box(
                                 modifier = Modifier
-                                    .height(32.dp)
-                                    .clip(CircleShape)
-                                    .background(if (b.isEnabled) KenjiColors.SageSurface else KenjiColors.SurfaceInset)
-                                    .border(
-                                        1.dp,
-                                        if (b.isEnabled) KenjiColors.SageRim else KenjiColors.HairlineSubtle,
-                                        CircleShape,
-                                    )
+                                    .heightIn(min = 44.dp)
                                     .liquidPress { onToggleBlock(b.id, !b.isEnabled) }
-                                    .padding(horizontal = 10.dp),
+                                    .padding(horizontal = 4.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    text = if (b.isEnabled) "On" else "Off",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = if (b.isEnabled) KenjiColors.Sage else KenjiColors.Muted,
-                                    ),
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .height(30.dp)
+                                        .clip(CircleShape)
+                                        .background(if (b.isEnabled) KenjiColors.SageSurface else KenjiColors.SurfaceInset)
+                                        .border(
+                                            1.dp,
+                                            if (b.isEnabled) KenjiColors.SageRim else KenjiColors.HairlineSubtle,
+                                            CircleShape,
+                                        )
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = if (b.isEnabled) "On" else "Off",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = if (b.isEnabled) KenjiColors.Sage else KenjiColors.Muted,
+                                        ),
+                                    )
+                                }
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(44.dp)
                                     .clip(CircleShape)
                                     .liquidPress { onDeleteBlock(b.id) },
                                 contentAlignment = Alignment.Center,
@@ -1617,7 +1779,7 @@ private fun ScheduleEditorSheetContent(
                                     Lucide.Trash2,
                                     contentDescription = "Delete",
                                     tint = KenjiColors.Terracotta,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(15.dp),
                                 )
                             }
                         }
@@ -1638,37 +1800,23 @@ private fun ScheduleEditorSheetContent(
                     isPrimary = false,
                     modifier = Modifier.weight(1f),
                 )
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(KenjiColors.SageSurface)
-                        .border(1.dp, KenjiColors.SageRim, RoundedCornerShape(26.dp))
-                        .liquidPress {
-                            editingId = null
-                            title = ""
-                            window = IstWindow.MIDDAY
-                            startTimeIst = "14:00"
-                            targetMin = 30
-                            pillar = Pillar.CBSE
-                            defaultKind = SessionKind.SOLVE_PEN
-                            daysMask = "ALL"
-                            showForm = true
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(Lucide.Plus, contentDescription = null, tint = KenjiColors.Sage, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Add Block",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            color = KenjiColors.Sage,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                    )
-                }
+                KenjiCapsuleButton(
+                    text = "+ Add Block",
+                    onClick = {
+                        editingId = null
+                        title = ""
+                        window = IstWindow.MIDDAY
+                        startTimeIst = "14:00"
+                        targetMin = 30
+                        pillar = Pillar.CBSE
+                        defaultKind = SessionKind.SOLVE_PEN
+                        daysMask = "ALL"
+                        showForm = true
+                    },
+                    containerColor = KenjiColors.SageSurface,
+                    contentColor = KenjiColors.Sage,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -1678,13 +1826,12 @@ private fun ScheduleEditorSheetContent(
 @Composable
 private fun QuickLogSheetContent(
     state: TodayUiState,
-    linkedBlock: TodayScheduleBlock?,
-    onSave: (Pillar, SubjectId?, ChapterId?, SessionKind, Int, DayMode, String?, String, String?) -> Unit,
+    onSave: (Pillar, SubjectId?, ChapterId?, SessionKind, Int, DayMode, String?, String, Long?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val window = state.schedulePlan.window
-    val defaultPillar = remember(window, linkedBlock) {
-        linkedBlock?.pillar ?: when (window) {
+    val defaultPillar = remember(window) {
+        when (window) {
             IstWindow.MIDDAY -> Pillar.CBSE
             IstWindow.MORNING, IstWindow.EVENING, IstWindow.NIGHT -> Pillar.LANGUAGE
         }
@@ -1695,51 +1842,39 @@ private fun QuickLogSheetContent(
 
     var pillar by remember { mutableStateOf(defaultPillar) }
     var selectedSubject by remember { mutableStateOf(defaultSubject) }
-    var selectedCbseKind by remember { mutableStateOf(SessionKind.SOLVE_PEN) }
-    var selectedLangKind by remember {
+    var selectedCbseKey by remember { mutableStateOf("solve_pen") }
+    var selectedLangKey by remember {
         mutableStateOf(
-            if (window == IstWindow.MORNING || window == IstWindow.NIGHT) SessionKind.ANKI else SessionKind.IMMERSION,
+            if (window == IstWindow.MORNING || window == IstWindow.NIGHT) "anki" else "immersion",
         )
     }
-    var selectedOtherPreset by remember { mutableStateOf(OTHER_PRESET_OPTIONS.first()) }
+    var selectedOtherKey by remember { mutableStateOf("reading") }
     var customLabel by remember { mutableStateOf("") }
     var selectedModeTag by remember { mutableStateOf(DayMode.NORMAL) }
     var selectedMin by remember {
-        mutableIntStateOf(
-            linkedBlock?.let { (it.targetSec / 60).coerceAtLeast(15) }
-                ?: if (window == IstWindow.MORNING || window == IstWindow.NIGHT) 15 else 30,
-        )
+        mutableIntStateOf(if (window == IstWindow.MORNING || window == IstWindow.NIGHT) 15 else 30)
     }
     var showCustomMin by remember { mutableStateOf(false) }
     var customMinText by remember { mutableStateOf("") }
+    var useCustomTime by remember { mutableStateOf(false) }
+    var customTimeIst by remember {
+        mutableStateOf(state.schedulePlan.primaryFocus.startTimeIst.ifBlank { "11:00" })
+    }
     var noteText by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = KenjiMotion.expressiveSpring)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
+        Text(
+            text = "Log Session",
+            style = MaterialTheme.typography.titleLarge.copy(color = KenjiColors.Primary),
+            textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = "Log Session",
-                style = MaterialTheme.typography.titleLarge.copy(color = KenjiColors.Primary),
-                textAlign = TextAlign.Center,
-            )
-            if (linkedBlock != null) {
-                Text(
-                    text = "Linked: ${linkedBlock.title}",
-                    style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Sage),
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
+        )
 
         KenjiSegmentedControl(
             options = listOf(Pillar.CBSE, Pillar.LANGUAGE, Pillar.OTHER),
@@ -1755,142 +1890,154 @@ private fun QuickLogSheetContent(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        when (pillar) {
-            Pillar.CBSE -> {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CBSE_SUBJECT_OPTIONS.chunked(3).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            rowItems.forEach { item ->
-                                LiquidChip(
-                                    selected = selectedSubject == item.id,
-                                    onClick = { selectedSubject = item.id },
-                                    minHeight = 44.dp,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(item.label)
-                                }
-                            }
-                        }
+        if (pillar == Pillar.CBSE) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CBSE_SUBJECT_OPTIONS.forEach { item ->
+                    LiquidChip(
+                        selected = selectedSubject == item.id,
+                        onClick = { selectedSubject = item.id },
+                        minHeight = 44.dp,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(item.label)
                     }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CBSE_MODE_OPTIONS.chunked(3).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            rowItems.forEach { modeOpt ->
-                                LiquidChip(
-                                    selected = selectedCbseKind == modeOpt.kind,
-                                    onClick = { selectedCbseKind = modeOpt.kind },
-                                    minHeight = 44.dp,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(modeOpt.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            repeat(3 - rowItems.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-
-                if (selectedCbseKind == SessionKind.VIDEO) {
-                    Text(
-                        text = "2:1 Pen solving required",
-                        style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Terracotta),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                if (selectedCbseKind == SessionKind.CUSTOM) {
-                    KenjiTonalField(
-                        value = customLabel,
-                        onValueChange = { customLabel = it },
-                        label = "Custom Activity",
-                        placeholder = "e.g. Sample Paper Check",
-                    )
-                }
-            }
-
-            Pillar.LANGUAGE -> {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LANG_ACTIVITY_OPTIONS.chunked(3).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            rowItems.forEach { item ->
-                                LiquidChip(
-                                    selected = selectedLangKind == item.kind,
-                                    onClick = { selectedLangKind = item.kind },
-                                    minHeight = 44.dp,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            repeat(3 - rowItems.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-                if (selectedLangKind == SessionKind.CUSTOM) {
-                    KenjiTonalField(
-                        value = customLabel,
-                        onValueChange = { customLabel = it },
-                        label = "Custom Activity",
-                        placeholder = "e.g. Shadowing",
-                    )
-                }
-            }
-
-            else -> {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OTHER_PRESET_OPTIONS.chunked(3).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            rowItems.forEach { item ->
-                                LiquidChip(
-                                    selected = selectedOtherPreset.key == item.key,
-                                    onClick = {
-                                        selectedOtherPreset = item
-                                        if (item.key != "custom") {
-                                            customLabel = item.label
-                                        }
-                                    },
-                                    minHeight = 44.dp,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            repeat(3 - rowItems.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-                if (selectedOtherPreset.key == "custom") {
-                    KenjiTonalField(
-                        value = customLabel,
-                        onValueChange = { customLabel = it },
-                        label = "Custom Label",
-                        placeholder = "e.g. System Maintenance",
-                    )
                 }
             }
         }
 
-        // Mode Tag Row
+        val activityOptions = when (pillar) {
+            Pillar.CBSE -> CBSE_ACTIVITY_OPTIONS
+            Pillar.LANGUAGE -> LANG_ACTIVITY_OPTIONS
+            else -> OTHER_ACTIVITY_OPTIONS
+        }
+        val selectedKey = when (pillar) {
+            Pillar.CBSE -> selectedCbseKey
+            Pillar.LANGUAGE -> selectedLangKey
+            else -> selectedOtherKey
+        }
+
+        KenjiInsetGroup(cornerRadius = 16.dp) {
+            activityOptions.forEachIndexed { idx, opt ->
+                val isSelected = selectedKey == opt.key
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clickable {
+                            when (pillar) {
+                                Pillar.CBSE -> selectedCbseKey = opt.key
+                                Pillar.LANGUAGE -> selectedLangKey = opt.key
+                                else -> selectedOtherKey = opt.key
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = opt.icon,
+                            contentDescription = null,
+                            tint = if (isSelected) KenjiColors.Sage else KenjiColors.Secondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = opt.title,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = KenjiColors.Primary,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                ),
+                            )
+                            Text(
+                                text = opt.hint,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (opt.isWarning) KenjiColors.Terracotta else KenjiColors.Secondary,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Lucide.Check,
+                            contentDescription = "Selected",
+                            tint = KenjiColors.Sage,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    } else if (opt.isWarning) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .background(KenjiColors.Terracotta, CircleShape),
+                        )
+                    }
+                }
+                if (idx < activityOptions.lastIndex) {
+                    KenjiHairlineDivider()
+                }
+            }
+        }
+
+        if (selectedKey == "custom") {
+            KenjiTonalField(
+                value = customLabel,
+                onValueChange = { customLabel = it },
+                label = "Custom Activity",
+                placeholder = "e.g. Sample Paper Check",
+            )
+        }
+
+        // 5 equal duration chips (15m / 30m / 45m / 60m / Other)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            DURATION_PRESETS.forEach { mins ->
+                LiquidChip(
+                    selected = !showCustomMin && selectedMin == mins,
+                    onClick = {
+                        selectedMin = mins
+                        showCustomMin = false
+                        customMinText = ""
+                    },
+                    minHeight = 44.dp,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("${mins}m", style = KenjiTabularCounter)
+                }
+            }
+            LiquidChip(
+                selected = showCustomMin,
+                onClick = { showCustomMin = !showCustomMin },
+                minHeight = 44.dp,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Other")
+            }
+        }
+
+        if (showCustomMin) {
+            KenjiTonalField(
+                value = customMinText,
+                onValueChange = { customMinText = it.filter(Char::isDigit) },
+                label = "Custom Minutes",
+                placeholder = "e.g. 90",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+        }
+
+        // 4 equal Mode Tag chips
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1915,42 +2062,35 @@ private fun QuickLogSheetContent(
             }
         }
 
-        // Duration Row
+        // Time attribution selector: Log for Now vs At HH:mm
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            DURATION_PRESETS.forEach { mins ->
-                LiquidChip(
-                    selected = !showCustomMin && selectedMin == mins,
-                    onClick = {
-                        selectedMin = mins
-                        showCustomMin = false
-                        customMinText = ""
-                    },
-                    minHeight = 44.dp,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("${mins}m", style = KenjiTabularCounter)
-                }
+            LiquidChip(
+                selected = !useCustomTime,
+                onClick = { useCustomTime = false },
+                minHeight = 44.dp,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Log for Now")
             }
             LiquidChip(
-                selected = showCustomMin,
-                onClick = { showCustomMin = !showCustomMin },
+                selected = useCustomTime,
+                onClick = { useCustomTime = true },
                 minHeight = 44.dp,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f),
             ) {
-                Text("Custom")
+                Text("At $customTimeIst")
             }
         }
 
-        if (showCustomMin) {
+        if (useCustomTime) {
             KenjiTonalField(
-                value = customMinText,
-                onValueChange = { customMinText = it.filter(Char::isDigit) },
-                label = "Custom Minutes",
-                placeholder = "e.g. 90",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                value = customTimeIst,
+                onValueChange = { customTimeIst = it.take(5) },
+                label = "IST Time (HH:mm)",
+                placeholder = "11:00",
             )
         }
 
@@ -1977,47 +2117,38 @@ private fun QuickLogSheetContent(
                 isPrimary = false,
                 modifier = Modifier.weight(1f),
             )
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(if (finalMinutes > 0) KenjiColors.Sage else KenjiColors.SurfaceCard)
-                    .liquidPress(enabled = finalMinutes > 0) {
-                        val resolvedKind = when (pillar) {
-                            Pillar.CBSE -> selectedCbseKind
-                            Pillar.LANGUAGE -> selectedLangKind
-                            else -> selectedOtherPreset.kind
-                        }
-                        val resolvedCustom = when {
-                            resolvedKind == SessionKind.CUSTOM -> customLabel.trim().ifBlank { null }
-                            pillar == Pillar.OTHER -> selectedOtherPreset.label
-                            else -> null
-                        }
-                        onSave(
-                            pillar,
-                            if (pillar == Pillar.CBSE) SubjectId(selectedSubject) else null,
-                            null,
-                            resolvedKind,
-                            finalMinutes,
-                            selectedModeTag,
-                            resolvedCustom,
-                            noteText,
-                            linkedBlock?.id?.ifBlank { null },
-                        )
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = "Save ${finalMinutes}m",
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        color = if (finalMinutes > 0) KenjiColors.OnPrimary else KenjiColors.Muted,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    maxLines = 1,
-                )
-            }
+            KenjiCapsuleButton(
+                text = "Save ${finalMinutes}m",
+                onClick = {
+                    val chosen = activityOptions.firstOrNull { it.key == selectedKey }
+                    val resolvedKind = chosen?.kind ?: SessionKind.OTHER
+                    val resolvedCustom = when {
+                        resolvedKind == SessionKind.CUSTOM -> customLabel.trim().ifBlank { null }
+                        pillar == Pillar.OTHER -> chosen?.title
+                        else -> null
+                    }
+                    val overrideMs = if (useCustomTime) {
+                        IstDate.epochMsAtIstTime(state.todayIst, customTimeIst)
+                    } else {
+                        null
+                    }
+                    onSave(
+                        pillar,
+                        if (pillar == Pillar.CBSE) SubjectId(selectedSubject) else null,
+                        null,
+                        resolvedKind,
+                        finalMinutes,
+                        selectedModeTag,
+                        resolvedCustom,
+                        noteText,
+                        overrideMs,
+                    )
+                },
+                enabled = finalMinutes > 0,
+                containerColor = KenjiColors.Sage,
+                contentColor = KenjiColors.OnPrimary,
+                modifier = Modifier.weight(1f),
+            )
         }
         Spacer(modifier = Modifier.height(6.dp))
     }
@@ -2120,16 +2251,18 @@ private fun AnkiConfirmSheetContent(
                     LiquidChip(
                         selected = true,
                         onClick = onRequestPermission,
-                        minHeight = 36.dp,
+                        minHeight = 44.dp,
                     ) {
-                        Text("Grant Permission")
+                        Text("Grant")
                     }
                 }
             }
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             deckOptions.take(3).forEach { deck ->
@@ -2142,9 +2275,9 @@ private fun AnkiConfirmSheetContent(
                     selected = selectedRawDeck == deck.rawDeckName,
                     onClick = { selectedRawDeck = deck.rawDeckName },
                     minHeight = 44.dp,
-                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 ) {
-                    Text(chipLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(chipLabel, maxLines = 1)
                 }
             }
         }
@@ -2215,6 +2348,8 @@ private fun AnkiConfirmSheetContent(
                         reviews.toIntOrNull() ?: 0,
                     )
                 },
+                containerColor = KenjiColors.Sage,
+                contentColor = KenjiColors.OnPrimary,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -2224,8 +2359,9 @@ private fun AnkiConfirmSheetContent(
 
 @Composable
 private fun BacklogMakeupSheetContent(
+    todayIst: IstDate,
     waitingBlocks: List<TodayScheduleBlock>,
-    onLogNow: (TodayScheduleBlock, DayMode) -> Unit,
+    onLogAt: (TodayScheduleBlock, DayMode, Long?) -> Unit,
     onSkipToday: (TodayScheduleBlock) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -2234,6 +2370,7 @@ private fun BacklogMakeupSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -2252,7 +2389,7 @@ private fun BacklogMakeupSheetContent(
                 LiquidChip(
                     selected = selectedModeTag == opt.mode,
                     onClick = { selectedModeTag = opt.mode },
-                    minHeight = 40.dp,
+                    minHeight = 44.dp,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(opt.label, maxLines = 1)
@@ -2270,28 +2407,35 @@ private fun BacklogMakeupSheetContent(
         } else {
             KenjiInsetGroup(cornerRadius = 16.dp) {
                 waitingBlocks.forEachIndexed { idx, block ->
-                    Row(
+                    val targetMin = (block.targetSec / 60).coerceAtLeast(1)
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = block.title,
+                                text = if (block.startTimeIst.isNotBlank()) {
+                                    "${block.startTimeIst} · ${block.title}"
+                                } else {
+                                    block.title
+                                },
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     color = KenjiColors.Primary,
                                     fontWeight = FontWeight.Medium,
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "${(block.targetSec / 60).coerceAtLeast(1)}m target",
+                                text = "${targetMin}m",
                                 style = KenjiTabularCounter.copy(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Normal,
@@ -2299,18 +2443,36 @@ private fun BacklogMakeupSheetContent(
                                 ),
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             LiquidChip(
                                 selected = false,
                                 onClick = { onSkipToday(block) },
                                 minHeight = 44.dp,
+                                modifier = Modifier.weight(1f),
                             ) {
-                                Text("Skip Today")
+                                Text("Skip")
+                            }
+                            if (block.startTimeIst.isNotBlank()) {
+                                LiquidChip(
+                                    selected = false,
+                                    onClick = {
+                                        val overrideMs = IstDate.epochMsAtIstTime(todayIst, block.startTimeIst)
+                                        onLogAt(block, selectedModeTag, overrideMs)
+                                    },
+                                    minHeight = 44.dp,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("At ${block.startTimeIst}")
+                                }
                             }
                             LiquidChip(
                                 selected = true,
-                                onClick = { onLogNow(block, selectedModeTag) },
+                                onClick = { onLogAt(block, selectedModeTag, null) },
                                 minHeight = 44.dp,
+                                modifier = Modifier.weight(1f),
                             ) {
                                 Text("Log Now")
                             }
@@ -2334,17 +2496,13 @@ private fun BacklogMakeupSheetContent(
 }
 
 @Composable
-private fun TimerSheetContent(
-    state: TodayUiState,
-    onStart: (SessionKind, String?, String?, String) -> Unit,
-    onFinishAndSave: () -> Unit,
-    onDiscard: () -> Unit,
+private fun StudyTimerDial(
+    startedAtMs: Long?,
+    targetSec: Int,
+    subLabel: String,
+    isWarning: Boolean,
 ) {
-    var selectedKind by remember { mutableStateOf(state.timerKind) }
-    var selectedSubject by remember { mutableStateOf(state.timerSubjectId ?: "041") }
-
-    val startedAtMs = state.timerStartedAtMs
-    var liveElapsedSec by remember(startedAtMs) {
+    var elapsedSec by remember(startedAtMs) {
         mutableIntStateOf(
             if (startedAtMs != null) {
                 ((System.currentTimeMillis() - startedAtMs) / 1000L).toInt().coerceAtLeast(0)
@@ -2357,10 +2515,134 @@ private fun TimerSheetContent(
     LaunchedEffect(startedAtMs) {
         if (startedAtMs != null) {
             while (true) {
-                liveElapsedSec = ((System.currentTimeMillis() - startedAtMs) / 1000L).toInt().coerceAtLeast(0)
+                elapsedSec = ((System.currentTimeMillis() - startedAtMs) / 1000L).toInt().coerceAtLeast(0)
                 delay(1000L)
             }
         }
+    }
+
+    val arcColor = if (isWarning) KenjiColors.Terracotta else KenjiColors.Sage
+    val trackColor = KenjiColors.SurfaceInset
+    val majorTickColor = KenjiColors.HairlineTop
+    val minorTickColor = KenjiColors.Muted
+
+    Box(
+        modifier = Modifier
+            .size(192.dp)
+            .drawWithCache {
+                val strokeWidth = 6.dp.toPx()
+                val inset = strokeWidth / 2f + 10.dp.toPx()
+                val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                val arcTopLeft = Offset(inset, inset)
+                val trackStroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                val arcStroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                val tickStrokeWidth = 1.5.dp.toPx()
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val outerR = size.minDimension / 2f - 2.dp.toPx()
+                val majorInnerR = outerR - 8.dp.toPx()
+                val minorInnerR = outerR - 5.dp.toPx()
+
+                val ticks = List(12) { idx ->
+                    val angleRad = Math.toRadians((idx * 30 - 90).toDouble())
+                    val cosA = cos(angleRad).toFloat()
+                    val sinA = sin(angleRad).toFloat()
+                    val isMajor = idx % 3 == 0
+                    val innerR = if (isMajor) majorInnerR else minorInnerR
+                    Triple(
+                        Offset(center.x + innerR * cosA, center.y + innerR * sinA),
+                        Offset(center.x + outerR * cosA, center.y + outerR * sinA),
+                        isMajor,
+                    )
+                }
+
+                onDrawBehind {
+                    drawArc(
+                        color = trackColor,
+                        startAngle = 0f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = trackStroke,
+                    )
+                    ticks.forEach { (start, end, isMajor) ->
+                        drawLine(
+                            color = if (isMajor) majorTickColor else minorTickColor,
+                            start = start,
+                            end = end,
+                            strokeWidth = tickStrokeWidth,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                    val progress = if (targetSec > 0) {
+                        (elapsedSec.toFloat() / targetSec.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    if (progress > 0f) {
+                        drawArc(
+                            color = arcColor,
+                            startAngle = -90f,
+                            sweepAngle = 360f * progress,
+                            useCenter = false,
+                            topLeft = arcTopLeft,
+                            size = arcSize,
+                            style = arcStroke,
+                        )
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = KenjiFormatters.formatChronometer(elapsedSec),
+                style = KenjiTabular.copy(
+                    fontSize = 38.sp,
+                    lineHeight = 42.sp,
+                    color = KenjiColors.Primary,
+                    fontWeight = FontWeight.Bold,
+                ),
+            )
+            Text(
+                text = subLabel,
+                style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Secondary),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimerSheetContent(
+    state: TodayUiState,
+    onStart: (SessionKind, String?, String?, String) -> Unit,
+    onFinishAndSave: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    val initialTab = remember(state.timerKind) {
+        when (state.timerKind) {
+            SessionKind.MOCK -> TimerModeTab.MOCK
+            SessionKind.ANKI, SessionKind.IMMERSION, SessionKind.READING, SessionKind.OUTPUT -> TimerModeTab.LANGUAGE
+            else -> TimerModeTab.PEN
+        }
+    }
+    var selectedTab by remember { mutableStateOf(initialTab) }
+    var selectedSubject by remember { mutableStateOf(state.timerSubjectId ?: "041") }
+
+    val targetSec = when (selectedTab) {
+        TimerModeTab.PEN -> state.schedulePlan.primaryFocus.takeIf { it.pillar == Pillar.CBSE }?.targetSec
+            ?.takeIf { it > 0 } ?: selectedTab.defaultTargetSec
+        else -> selectedTab.defaultTargetSec
+    }
+    val subLabel = when (selectedTab) {
+        TimerModeTab.PEN -> "${KenjiFormatters.shortSubjectName(selectedSubject)} · Pen > Screen"
+        TimerModeTab.MOCK -> "${KenjiFormatters.shortSubjectName(selectedSubject)} · 3-hr Mock"
+        TimerModeTab.LANGUAGE -> "Language · ${targetSec / 60}m"
     }
 
     Column(
@@ -2374,63 +2656,56 @@ private fun TimerSheetContent(
             text = "Study Timer",
             style = MaterialTheme.typography.titleLarge.copy(color = KenjiColors.Primary),
         )
-        Text(
-            text = KenjiFormatters.formatChronometer(liveElapsedSec),
-            style = KenjiTabular.copy(
-                fontSize = 36.sp,
-                lineHeight = 40.sp,
-                color = KenjiColors.Primary,
-                fontWeight = FontWeight.Bold,
-            ),
+
+        StudyTimerDial(
+            startedAtMs = state.timerStartedAtMs,
+            targetSec = targetSec,
+            subLabel = subLabel,
+            isWarning = state.totalSolveDeficitSec > 0 && selectedTab == TimerModeTab.PEN,
         )
 
         if (!state.timerRunning) {
-            Row(
+            KenjiSegmentedControl(
+                options = TimerModeTab.entries,
+                selected = selectedTab,
+                label = { it.label },
+                onSelect = { selectedTab = it },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                CBSE_MODE_OPTIONS.take(3).forEach { modeOpt ->
-                    LiquidChip(
-                        selected = selectedKind == modeOpt.kind,
-                        onClick = { selectedKind = modeOpt.kind },
-                        minHeight = 44.dp,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(modeOpt.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CBSE_SUBJECT_OPTIONS.chunked(3).forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        rowItems.forEach { item ->
-                            LiquidChip(
-                                selected = selectedSubject == item.id,
-                                onClick = { selectedSubject = item.id },
-                                minHeight = 44.dp,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(item.label)
-                            }
+            )
+
+            if (selectedTab != TimerModeTab.LANGUAGE) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CBSE_SUBJECT_OPTIONS.forEach { item ->
+                        LiquidChip(
+                            selected = selectedSubject == item.id,
+                            onClick = { selectedSubject = item.id },
+                            minHeight = 44.dp,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            Text(item.label)
                         }
                     }
                 }
             }
-            if (selectedKind == SessionKind.VIDEO) {
-                Text(
-                    text = "2:1 Pen solving required",
-                    style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Terracotta),
-                )
-            }
+
             KenjiCapsuleButton(
-                text = "Start Foreground Timer",
+                text = "Start Timer",
                 onClick = {
-                    val label = "${KenjiFormatters.shortSubjectName(selectedSubject)} ${selectedKind.name}"
-                    onStart(selectedKind, selectedSubject, null, label)
+                    val subjectOrNull = if (selectedTab == TimerModeTab.LANGUAGE) null else selectedSubject
+                    val label = if (subjectOrNull != null) {
+                        "${KenjiFormatters.shortSubjectName(subjectOrNull)} ${selectedTab.kind.name}"
+                    } else {
+                        "Language ${selectedTab.kind.name}"
+                    }
+                    onStart(selectedTab.kind, subjectOrNull, null, label)
                 },
+                containerColor = KenjiColors.Sage,
+                contentColor = KenjiColors.OnPrimary,
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
@@ -2451,6 +2726,8 @@ private fun TimerSheetContent(
                 KenjiCapsuleButton(
                     text = "Finish & Log",
                     onClick = onFinishAndSave,
+                    containerColor = KenjiColors.Sage,
+                    contentColor = KenjiColors.OnPrimary,
                     modifier = Modifier.weight(1f),
                 )
             }

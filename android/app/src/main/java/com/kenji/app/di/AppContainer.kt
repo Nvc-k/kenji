@@ -17,6 +17,7 @@ import com.kenji.app.data.sync.SyncEngine
 import com.kenji.app.platform.ColorOsHealthChecker
 import com.kenji.app.platform.DeadlineAlarmScheduler
 import com.kenji.app.platform.ErrorPhotoStorage
+import com.kenji.app.platform.ScheduleAlarmScheduler
 import com.kenji.domain.engine.AnkiGuardrailEngine
 import com.kenji.domain.engine.DeadlineCalculator
 import com.kenji.domain.engine.ErrorResolveQueue
@@ -95,7 +96,8 @@ class AppContainer(context: Context) {
             ankiReader = ankiReader,
             guardrailCoordinator = guardrailCoordinator,
             outboxEnqueuer = outboxEnqueuer,
-            clock = clock
+            clock = clock,
+            onScheduleChanged = { scheduleAlarmScheduler.rescheduleAll() }
         )
     }
 
@@ -136,6 +138,14 @@ class AppContainer(context: Context) {
             context = appContext,
             deadlineDao = database.deadlineDao(),
             deadlineCalculator = deadlineCalculator,
+            clock = clock
+        )
+    }
+
+    val scheduleAlarmScheduler: ScheduleAlarmScheduler by lazy {
+        ScheduleAlarmScheduler(
+            context = appContext,
+            scheduleBlockDao = database.scheduleBlockDao(),
             clock = clock
         )
     }

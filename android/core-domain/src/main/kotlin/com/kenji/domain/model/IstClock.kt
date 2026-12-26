@@ -4,7 +4,9 @@ import kotlinx.serialization.Serializable
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 /**
@@ -50,6 +52,16 @@ value class IstDate(val iso: String) : Comparable<IstDate> {
 
         fun fromEpochMs(epochMs: Long): IstDate =
             fromInstant(Instant.ofEpochMilli(epochMs))
+
+        fun epochMsAtIstTime(date: IstDate, hhmm: String): Long? = runCatching {
+            val parts = hhmm.trim().split(":")
+            if (parts.size != 2) return null
+            val hour = parts[0].toInt()
+            val minute = parts[1].toInt()
+            ZonedDateTime.of(date.toLocalDate(), LocalTime.of(hour, minute), IST_ZONE)
+                .toInstant()
+                .toEpochMilli()
+        }.getOrNull()
     }
 }
 
