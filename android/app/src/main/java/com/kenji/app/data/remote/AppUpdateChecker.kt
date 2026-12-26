@@ -48,7 +48,7 @@ data class AvailableUpdate(
 )
 
 object AppUpdateChecker {
-    private const val LATEST_RELEASE_URL = "https://api.github.com/repos/Nvc-k/kenji/releases/latest"
+    private const val LATEST_RELEASE_URL = "https://api.github.com/repos/Nvc-k/kenji-v1/releases/latest"
 
     private val client = HttpClient(OkHttp) {
         install(ContentNegotiation) {
