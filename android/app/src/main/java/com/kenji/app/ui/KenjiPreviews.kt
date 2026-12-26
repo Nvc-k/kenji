@@ -178,16 +178,6 @@ private fun PreviewTodayScreen() {
                     ankiTotalDurationSec = 14 * 60,
                     ankiTotalReviews = 120,
                     ankiTotalNewCards = 15,
-                    langBlocks = listOf(
-                        LangBlockCompletionEntity(
-                            id = "lb-1",
-                            date = PreviewDate.iso,
-                            blockKey = "t2_morning_anki",
-                            completed = true,
-                            durationSec = 12 * 60,
-                            updatedAtMs = 1_768_700_000_000L
-                        )
-                    ),
                     errorsDueCount = 2,
                     ankiLiveSummary = AnkiLiveSummary(
                         decks = listOf(

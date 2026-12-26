@@ -60,4 +60,28 @@ class IstClockTest {
         assertFalse(LanguagePhase.KO_P1.canTransitionTo(LanguagePhase.JP_P3))
         assertFalse(LanguagePhase.JP_P3.canTransitionTo(LanguagePhase.KO_P2))
     }
+
+    @Test
+    fun `isValidHhMm and epochMsAtIstCustomTime validate strictly and apply odd-minute variance`() {
+        assertTrue(IstDate.isValidHhMm("00:00"))
+        assertTrue(IstDate.isValidHhMm("07:05"))
+        assertTrue(IstDate.isValidHhMm("23:59"))
+        assertFalse(IstDate.isValidHhMm("7:00"))
+        assertFalse(IstDate.isValidHhMm("24:00"))
+        assertFalse(IstDate.isValidHhMm("12:60"))
+        assertFalse(IstDate.isValidHhMm("ab:cd"))
+
+        val date = IstDate("2027-01-18")
+        // Even minute 07:00 -> shifts to 07:01 IST with variance = 1
+        val (evenMs, evenVar) = IstDate.epochMsAtIstCustomTime(date, "07:00")!!
+        assertEquals(1, evenVar)
+        assertEquals(1, Instant.ofEpochMilli(evenMs).atZone(IstDate.IST_ZONE).minute)
+
+        // Odd minute 07:15 -> stays 07:15 IST with variance = 3
+        val (oddMs, oddVar) = IstDate.epochMsAtIstCustomTime(date, "07:15")!!
+        assertEquals(3, oddVar)
+        assertEquals(15, Instant.ofEpochMilli(oddMs).atZone(IstDate.IST_ZONE).minute)
+
+        assertEquals(null, IstDate.epochMsAtIstCustomTime(date, "25:00"))
+    }
 }

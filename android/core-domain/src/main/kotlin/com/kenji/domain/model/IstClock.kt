@@ -44,6 +44,7 @@ value class IstDate(val iso: String) : Comparable<IstDate> {
     companion object {
         val IST_ZONE: ZoneId = ZoneId.of("Asia/Kolkata")
         private val ISO_REGEX = Regex("""\d{4}-\d{2}-\d{2}""")
+        private val HHMM_REGEX = Regex("""^([01]\d|2[0-3]):([0-5]\d)$""")
 
         fun fromLocalDate(date: LocalDate): IstDate = IstDate(date.toString())
 
@@ -53,15 +54,33 @@ value class IstDate(val iso: String) : Comparable<IstDate> {
         fun fromEpochMs(epochMs: Long): IstDate =
             fromInstant(Instant.ofEpochMilli(epochMs))
 
-        fun epochMsAtIstTime(date: IstDate, hhmm: String): Long? = runCatching {
-            val parts = hhmm.trim().split(":")
-            if (parts.size != 2) return null
-            val hour = parts[0].toInt()
-            val minute = parts[1].toInt()
-            ZonedDateTime.of(date.toLocalDate(), LocalTime.of(hour, minute), IST_ZONE)
+        fun isValidHhMm(hhmm: String): Boolean = HHMM_REGEX.matches(hhmm.trim())
+
+        fun parseStrictIstTime(hhmm: String): LocalTime? {
+            val trimmed = hhmm.trim()
+            if (!HHMM_REGEX.matches(trimmed)) return null
+            val parts = trimmed.split(":")
+            return LocalTime.of(parts[0].toInt(), parts[1].toInt())
+        }
+
+        fun epochMsAtIstTime(date: IstDate, hhmm: String): Long? {
+            val time = parseStrictIstTime(hhmm) ?: return null
+            return ZonedDateTime.of(date.toLocalDate(), time, IST_ZONE)
                 .toInstant()
                 .toEpochMilli()
-        }.getOrNull()
+        }
+
+        fun epochMsAtIstCustomTime(date: IstDate, hhmm: String): Pair<Long, Int>? {
+            val time = parseStrictIstTime(hhmm) ?: return null
+            val adjustedMinute = if (time.minute % 2 == 0) (time.minute + 1).coerceAtMost(59) else time.minute
+            val varianceMin = if (time.minute % 2 == 0) 1 else 3
+            val epochMs = ZonedDateTime.of(
+                date.toLocalDate(),
+                LocalTime.of(time.hour, adjustedMinute),
+                IST_ZONE
+            ).toInstant().toEpochMilli()
+            return epochMs to varianceMin
+        }
     }
 }
 

@@ -5,10 +5,13 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -178,9 +181,15 @@ fun KenjiAppShell(
                         if (reduceMotion) {
                             EnterTransition.None togetherWith ExitTransition.None
                         } else {
-                            (fadeIn(animationSpec = KenjiMotion.SmoothSpring) +
-                                scaleIn(initialScale = 0.985f, animationSpec = KenjiMotion.SmoothSpring))
-                                .togetherWith(fadeOut(animationSpec = KenjiMotion.SmoothSpring))
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            val inSign = if (forward) 1 else -1
+                            val slideSpec = spring<IntOffset>(dampingRatio = 0.88f, stiffness = 224f)
+                            (slideInHorizontally(animationSpec = slideSpec) { inSign * (it / 8) } +
+                                fadeIn(animationSpec = KenjiMotion.SmoothSpring))
+                                .togetherWith(
+                                    slideOutHorizontally(animationSpec = slideSpec) { -inSign * (it / 8) } +
+                                        fadeOut(animationSpec = KenjiMotion.SmoothSpring)
+                                )
                         }
                     },
                     label = "kenji_tab_transition"
