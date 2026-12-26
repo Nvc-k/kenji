@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Kenji" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/kenji_canvas</item>
+        <item name="android:statusBarColor">#21201C</item>
+        <item name="android:navigationBarColor">#21201C</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
