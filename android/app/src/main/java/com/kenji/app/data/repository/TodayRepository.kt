@@ -1,0 +1,477 @@
+package com.kenji.app.data.repository
+
+import androidx.room.withTransaction
+import com.kenji.app.data.anki.AnkiContentProviderReader
+import com.kenji.app.data.anki.AnkiReadResult
+import com.kenji.app.data.local.KenjiDatabase
+import com.kenji.app.data.local.entity.AnkiDailySnapshotEntity
+import com.kenji.app.data.local.entity.DailyStateEntity
+import com.kenji.app.data.local.entity.DeadlineEntity
+import com.kenji.app.data.local.entity.LangBlockCompletionEntity
+import com.kenji.app.data.local.entity.LangConfigEntity
+import com.kenji.app.data.local.entity.StudySessionEntity
+import com.kenji.domain.model.AnkiBrakeState
+import com.kenji.domain.model.ChapterId
+import com.kenji.domain.model.DayMode
+import com.kenji.domain.model.DeadlineSeverity
+import com.kenji.domain.model.DeadlineWindow
+import com.kenji.domain.model.IstClock
+import com.kenji.domain.model.IstDate
+import com.kenji.domain.model.LanguagePhase
+import com.kenji.domain.model.Pillar
+import com.kenji.domain.model.ScheduleTier
+import com.kenji.domain.model.SessionKind
+import com.kenji.domain.model.StudyPhase
+import com.kenji.domain.model.SubjectId
+import com.kenji.domain.sync.AnkiSnapshotPayload
+import com.kenji.domain.sync.DailyStatePayload
+import com.kenji.domain.sync.DeadlinePayload
+import com.kenji.domain.sync.LangBlockPayload
+import com.kenji.domain.sync.LangConfigPayload
+import com.kenji.domain.sync.StudySessionPayload
+import com.kenji.domain.sync.SyncMutationInput
+import com.kenji.domain.sync.SyncOp
+import kotlinx.coroutines.flow.Flow
+import java.util.UUID
+
+class TodayRepository(
+    private val db: KenjiDatabase,
+    private val ankiReader: AnkiContentProviderReader,
+    private val guardrailCoordinator: AnkiGuardrailCoordinator,
+    private val outboxEnqueuer: OutboxEnqueuer,
+    private val clock: IstClock
+) {
+    fun observeDailyState(date: IstDate): Flow<DailyStateEntity?> =
+        db.dailyStateDao().observeByDate(date.iso)
+
+    fun observeSessions(date: IstDate): Flow<List<StudySessionEntity>> =
+        db.studySessionDao().observeByDate(date.iso)
+
+    fun observeAnkiSnapshots(date: IstDate): Flow<List<AnkiDailySnapshotEntity>> =
+        db.ankiDailySnapshotDao().observeByDate(date.iso)
+
+    fun observeLangConfig(): Flow<LangConfigEntity?> =
+        db.langConfigDao().observeConfig()
+
+    fun observeLangBlocks(date: IstDate): Flow<List<LangBlockCompletionEntity>> =
+        db.langBlockCompletionDao().observeByDate(date.iso)
+
+    fun observeDeadlines(): Flow<List<DeadlineEntity>> =
+        db.deadlineDao().observeAll()
+
+    suspend fun ensureDailyState(date: IstDate = clock.todayIst()): DailyStateEntity {
+        return db.withTransaction {
+            val existing = db.dailyStateDao().getByDate(date.iso)
+            if (existing != null) return@withTransaction existing
+
+            val config = db.langConfigDao().getConfig()
+            val tier = config?.activeTier ?: ScheduleTier.TIER_2_PRE_JOB.name
+            val nowMs = clock.nowEpochMs()
+            val created = DailyStateEntity(
+                date = date.iso,
+                dayMode = DayMode.NORMAL.name,
+                tierSnapshot = tier,
+                studyPhaseSnapshot = StudyPhase.BASE_MATH_A.name,
+                notes = "",
+                updatedAtMs = nowMs
+            )
+            db.dailyStateDao().upsert(created)
+            outboxEnqueuer.enqueue(
+                entityType = "daily_state",
+                entityId = created.date,
+                mutation = SyncMutationInput.DailyStateMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.UPSERT,
+                    baseUpdatedAtMs = 0L,
+                    payload = created.toPayload()
+                ),
+                createdAtMs = nowMs
+            )
+            created
+        }
+    }
+
+    suspend fun setDayMode(date: IstDate, dayMode: DayMode) {
+        db.withTransaction {
+            val current = ensureDailyState(date)
+            if (current.dayMode == dayMode.name) return@withTransaction
+            val nowMs = clock.nowEpochMs()
+            val updated = current.copy(dayMode = dayMode.name, updatedAtMs = nowMs)
+            db.dailyStateDao().upsert(updated)
+            outboxEnqueuer.enqueue(
+                entityType = "daily_state",
+                entityId = updated.date,
+                mutation = SyncMutationInput.DailyStateMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.UPSERT,
+                    baseUpdatedAtMs = current.updatedAtMs,
+                    payload = updated.toPayload()
+                ),
+                createdAtMs = nowMs
+            )
+        }
+    }
+
+    suspend fun switchScheduleTier(tier: ScheduleTier) {
+        val todayIst = clock.todayIst()
+        db.withTransaction {
+            val nowMs = clock.nowEpochMs()
+            val config = db.langConfigDao().getConfig() ?: return@withTransaction
+            val updatedConfig = config.copy(activeTier = tier.name, updatedAtMs = nowMs)
+            db.langConfigDao().upsert(updatedConfig)
+            outboxEnqueuer.enqueue(
+                entityType = "lang_config",
+                entityId = "1",
+                mutation = SyncMutationInput.LangConfigMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.UPSERT,
+                    baseUpdatedAtMs = config.updatedAtMs,
+                    payload = updatedConfig.toPayload()
+                ),
+                createdAtMs = nowMs
+            )
+
+            // Update today's daily_state only; historical rows remain immutable.
+            val todayState = ensureDailyState(todayIst)
+            val updatedToday = todayState.copy(tierSnapshot = tier.name, updatedAtMs = nowMs)
+            db.dailyStateDao().upsert(updatedToday)
+            outboxEnqueuer.enqueue(
+                entityType = "daily_state",
+                entityId = updatedToday.date,
+                mutation = SyncMutationInput.DailyStateMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.UPSERT,
+                    baseUpdatedAtMs = todayState.updatedAtMs,
+                    payload = updatedToday.toPayload()
+                ),
+                createdAtMs = nowMs
+            )
+        }
+    }
+
+    suspend fun switchStudyPhase(phase: StudyPhase) {
+        val todayIst = clock.todayIst()
+        db.withTransaction {
+            val nowMs = clock.nowEpochMs()
+            val todayState = ensureDailyState(todayIst)
+            val updatedToday = todayState.copy(studyPhaseSnapshot = phase.name, updatedAtMs = nowMs)
+            db.dailyStateDao().upsert(updatedToday)
+            outboxEnqueuer.enqueue(
+                entityType = "daily_state",
+                entityId = updatedToday.date,
+                mutation = SyncMutationInput.DailyStateMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.UPSERT,
+                    baseUpdatedAtMs = todayState.updatedAtMs,
+                    payload = updatedToday.toPayload()
+                ),
+                createdAtMs = nowMs
+            )
+        }
+    }
+
+    suspend fun switchLanguagePhase(phase: LanguagePhase) {
+        db.withTransaction {
+            val nowMs = clock.nowEpochMs()
+            val config = db.langConfigDao().getConfig() ?: return@withTransaction
+            if (config.activePhase == phase.name) return@withTransaction
+            val updated = config.copy(activePhase = phase.name, updatedAtMs = nowMs)
+            db.langConfigDao().upsert(updated)
+            outboxEnqueuer.enqueue(
+                entityType = "lang_config",
+                entityId = "1",
+                mutation = SyncMutationInput.LangConfigMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.UPSERT,
+                    baseUpdatedAtMs = config.updatedAtMs,
+                    payload = updated.toPayload()
+                ),
+                createdAtMs = nowMs
+            )
+        }
+    }
+
+    suspend fun logStudySession(
+        date: IstDate,
+        pillar: Pillar,
+        subjectId: SubjectId?,
+        chapterId: ChapterId?,
+        kind: SessionKind,
+        durationSec: Int,
+        penVerified: Boolean
+    ): StudySessionEntity {
+        require(durationSec >= 0) { "durationSec must be non-negative" }
+        val todayIst = clock.todayIst()
+        return db.withTransaction {
+            ensureDailyState(date)
+            val nowMs = clock.nowEpochMs()
+            val entity = StudySessionEntity(
+                id = UUID.randomUUID().toString(),
+                date = date.iso,
+                pillar = pillar.name,
+                subjectId = subjectId?.code,
+                chapterId = chapterId?.value,
+                mode = kind.name,
+                durationSec = durationSec,
+                penVerified = penVerified,
+                createdAtMs = nowMs,
+                updatedAtMs = nowMs,
+                deletedAtMs = null
+            )
+            db.studySessionDao().upsert(entity)
+            outboxEnqueuer.enqueue(
+                entityType = "study_session",
+                entityId = entity.id,
+                mutation = SyncMutationInput.StudySessionMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.UPSERT,
+                    baseUpdatedAtMs = 0L,
+                    payload = entity.toPayload()
+                ),
+                createdAtMs = nowMs
+            )
+            if (date < todayIst) {
+                guardrailCoordinator.recalculateFrom(date, todayIst, nowMs)
+            } else {
+                guardrailCoordinator.evaluateForToday(todayIst, nowMs)
+            }
+            entity
+        }
+    }
+
+    suspend fun softDeleteStudySession(sessionId: String) {
+        val todayIst = clock.todayIst()
+        db.withTransaction {
+            val existing = db.studySessionDao().getById(sessionId) ?: return@withTransaction
+            val nowMs = clock.nowEpochMs()
+            val deleted = existing.copy(updatedAtMs = nowMs, deletedAtMs = nowMs)
+            db.studySessionDao().upsert(deleted)
+            outboxEnqueuer.enqueue(
+                entityType = "study_session",
+                entityId = deleted.id,
+                mutation = SyncMutationInput.StudySessionMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.DELETE,
+                    baseUpdatedAtMs = existing.updatedAtMs,
+                    payload = deleted.toPayload()
+                ),
+                createdAtMs = nowMs
+            )
+            val sessionDate = IstDate(existing.date)
+            if (sessionDate < todayIst) {
+                guardrailCoordinator.recalculateFrom(sessionDate, todayIst, nowMs)
+            } else {
+                guardrailCoordinator.evaluateForToday(todayIst, nowMs)
+            }
+        }
+    }
+
+    suspend fun syncAnkiFromContentProvider(date: IstDate = clock.todayIst()): AnkiReadResult {
+        val result = ankiReader.readDecksRemaining()
+        if (result !is AnkiReadResult.Success) return result
+
+        val todayIst = clock.todayIst()
+        db.withTransaction {
+            ensureDailyState(date)
+            val nowMs = clock.nowEpochMs()
+            for (deck in result.decks) {
+                val existing = db.ankiDailySnapshotDao().getByDateAndDeck(date.iso, deck.deckName)
+                val merged = AnkiContentProviderReader.mergeContentProviderReading(
+                    existing = existing,
+                    date = date,
+                    deck = deck,
+                    nowMs = nowMs
+                )
+                db.ankiDailySnapshotDao().upsert(merged)
+                outboxEnqueuer.enqueue(
+                    entityType = "anki_snapshot",
+                    entityId = merged.id,
+                    mutation = SyncMutationInput.AnkiSnapshotMutation(
+                        clientMutationId = UUID.randomUUID().toString(),
+                        op = SyncOp.UPSERT,
+                        baseUpdatedAtMs = existing?.updatedAtMs ?: 0L,
+                        payload = merged.toPayload()
+                    ),
+                    createdAtMs = nowMs
+                )
+            }
+            guardrailCoordinator.evaluateForToday(todayIst, nowMs)
+        }
+        return result
+    }
+
+    suspend fun logManualAnki(
+        date: IstDate,
+        deckName: String,
+        durationSec: Int,
+        newCount: Int = 0,
+        reviewCount: Int = 0,
+        correctCount: Int = 0,
+        lapsesCount: Int = 0
+    ) {
+        require(durationSec >= 0) { "durationSec must be non-negative" }
+        val todayIst = clock.todayIst()
+        db.withTransaction {
+            ensureDailyState(date)
+            val nowMs = clock.nowEpochMs()
+            val existing = db.ankiDailySnapshotDao().getByDateAndDeck(date.iso, deckName)
+            val cpDur = existing?.cpDurationSec ?: 0
+            val manualDur = maxOf(existing?.manualDurationSec ?: 0, durationSec)
+            val mergedDur = maxOf(cpDur, manualDur)
+            val source = when {
+                existing == null -> "MANUAL"
+                existing.source == "CONTENT_PROVIDER" || cpDur > 0 -> "MERGED"
+                else -> existing.source
+            }
+            val updated = AnkiDailySnapshotEntity(
+                id = existing?.id ?: UUID.randomUUID().toString(),
+                date = date.iso,
+                deckName = deckName,
+                source = source,
+                baselineRemainingCount = existing?.baselineRemainingCount,
+                latestRemainingCount = existing?.latestRemainingCount,
+                cpDurationSec = cpDur,
+                manualDurationSec = manualDur,
+                durationSec = mergedDur,
+                newCount = maxOf(existing?.newCount ?: 0, newCount),
+                reviewCount = maxOf(existing?.reviewCount ?: 0, reviewCount),
+                correctCount = maxOf(existing?.correctCount ?: 0, correctCount),
+                lapsesCount = maxOf(existing?.lapsesCount ?: 0, lapsesCount),
+                updatedAtMs = nowMs
+            )
+            db.ankiDailySnapshotDao().upsert(updated)
+            outboxEnqueuer.enqueue(
+                entityType = "anki_snapshot",
+                entityId = updated.id,
+                mutation = SyncMutationInput.AnkiSnapshotMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.UPSERT,
+                    baseUpdatedAtMs = existing?.updatedAtMs ?: 0L,
+                    payload = updated.toPayload()
+                ),
+                createdAtMs = nowMs
+            )
+            if (date < todayIst) {
+                guardrailCoordinator.recalculateFrom(date, todayIst, nowMs)
+            } else {
+                guardrailCoordinator.evaluateForToday(todayIst, nowMs)
+            }
+        }
+    }
+
+    suspend fun toggleLangBlock(date: IstDate, blockKey: String, completed: Boolean, durationSec: Int) {
+        db.withTransaction {
+            val nowMs = clock.nowEpochMs()
+            val existing = db.langBlockCompletionDao().getByDateAndKey(date.iso, blockKey)
+            val entity = LangBlockCompletionEntity(
+                id = existing?.id ?: UUID.randomUUID().toString(),
+                date = date.iso,
+                blockKey = blockKey,
+                completed = completed,
+                durationSec = durationSec,
+                updatedAtMs = nowMs
+            )
+            db.langBlockCompletionDao().upsert(entity)
+            outboxEnqueuer.enqueue(
+                entityType = "lang_block",
+                entityId = entity.id,
+                mutation = SyncMutationInput.LangBlockMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.UPSERT,
+                    baseUpdatedAtMs = existing?.updatedAtMs ?: 0L,
+                    payload = LangBlockPayload(
+                        id = entity.id,
+                        date = date,
+                        blockKey = blockKey,
+                        completed = completed,
+                        durationSec = durationSec,
+                        updatedAtMs = nowMs
+                    )
+                ),
+                createdAtMs = nowMs
+            )
+        }
+    }
+
+    suspend fun acknowledgeDeadline(deadlineId: String) {
+        db.withTransaction {
+            val existing = db.deadlineDao().getById(deadlineId) ?: return@withTransaction
+            val nowMs = clock.nowEpochMs()
+            val updated = existing.copy(acknowledgedAtMs = nowMs, updatedAtMs = nowMs)
+            db.deadlineDao().upsert(updated)
+            outboxEnqueuer.enqueue(
+                entityType = "deadline",
+                entityId = updated.id,
+                mutation = SyncMutationInput.DeadlineMutation(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = SyncOp.UPSERT,
+                    baseUpdatedAtMs = existing.updatedAtMs,
+                    payload = DeadlinePayload(
+                        id = updated.id,
+                        windowGroup = DeadlineWindow.valueOf(updated.windowGroup),
+                        title = updated.title,
+                        targetDateIst = IstDate(updated.targetDateIst),
+                        escalationLevel = DeadlineSeverity.valueOf(updated.escalationLevel),
+                        checklistJson = updated.checklistJson,
+                        acknowledgedAtMs = nowMs,
+                        updatedAtMs = nowMs
+                    )
+                ),
+                createdAtMs = nowMs
+            )
+        }
+    }
+}
+
+private fun DailyStateEntity.toPayload() = DailyStatePayload(
+    date = IstDate(date),
+    dayMode = DayMode.valueOf(dayMode),
+    tierSnapshot = ScheduleTier.valueOf(tierSnapshot),
+    studyPhaseSnapshot = StudyPhase.valueOf(studyPhaseSnapshot),
+    notes = notes,
+    updatedAtMs = updatedAtMs
+)
+
+private fun LangConfigEntity.toPayload() = LangConfigPayload(
+    id = id,
+    activePhase = LanguagePhase.valueOf(activePhase),
+    activeTier = ScheduleTier.valueOf(activeTier),
+    totalKoBaseSec = totalKoBaseSec,
+    totalJpBaseSec = totalJpBaseSec,
+    brakeState = AnkiBrakeState.valueOf(brakeState),
+    brakeLastEvaluatedDate = brakeLastEvaluatedDate?.let { IstDate(it) },
+    comebackRemainingDays = comebackRemainingDays,
+    comebackLastDecrementedDate = comebackLastDecrementedDate?.let { IstDate(it) },
+    updatedAtMs = updatedAtMs
+)
+
+private fun StudySessionEntity.toPayload() = StudySessionPayload(
+    id = id,
+    date = IstDate(date),
+    pillar = Pillar.valueOf(pillar),
+    subjectId = subjectId,
+    chapterId = chapterId,
+    mode = SessionKind.valueOf(mode),
+    durationSec = durationSec,
+    penVerified = penVerified,
+    createdAtMs = createdAtMs,
+    updatedAtMs = updatedAtMs,
+    deletedAtMs = deletedAtMs
+)
+
+private fun AnkiDailySnapshotEntity.toPayload() = AnkiSnapshotPayload(
+    id = id,
+    date = IstDate(date),
+    deckName = deckName,
+    source = source,
+    baselineRemainingCount = baselineRemainingCount,
+    latestRemainingCount = latestRemainingCount,
+    cpDurationSec = cpDurationSec,
+    manualDurationSec = manualDurationSec,
+    durationSec = durationSec,
+    newCount = newCount,
+    reviewCount = reviewCount,
+    correctCount = correctCount,
+    lapsesCount = lapsesCount,
+    updatedAtMs = updatedAtMs
+)

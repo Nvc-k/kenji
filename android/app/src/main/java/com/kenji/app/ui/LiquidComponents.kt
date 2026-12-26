@@ -1,42 +1,167 @@
 package com.kenji.app.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
-import androidx.compose.material3.ripple
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+val LocalSheetProgressUpdater = staticCompositionLocalOf<(Float) -> Unit> { {} }
+
+fun Modifier.opaqueGlassCard(
+    cornerRadius: Dp = 22.dp,
+    isDanger: Boolean = false,
+): Modifier = this.drawWithCache {
+    val cr = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
+    val fillBrush = if (isDanger) {
+        Brush.verticalGradient(listOf(KenjiColors.DangerSurface, KenjiColors.DangerSurface))
+    } else {
+        Brush.verticalGradient(listOf(KenjiColors.SurfaceCardTop, KenjiColors.SurfaceCard))
+    }
+    val strokeWidthPx = 0.75.dp.toPx()
+    val halfStroke = strokeWidthPx / 2f
+    val specularColor = if (isDanger) KenjiColors.DangerRim else KenjiColors.HairlineTop
+    val rimBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to specularColor,
+            0.28f to Color.Transparent,
+        ),
+        startY = 0f,
+        endY = size.height.coerceAtLeast(1f),
+    )
+    val innerW = (size.width - strokeWidthPx).coerceAtLeast(0f)
+    val innerH = (size.height - strokeWidthPx).coerceAtLeast(0f)
+    val innerCr = CornerRadius(
+        (cr.x - halfStroke).coerceAtLeast(0f),
+        (cr.y - halfStroke).coerceAtLeast(0f),
+    )
+    onDrawBehind {
+        drawRoundRect(
+            brush = fillBrush,
+            cornerRadius = cr,
+        )
+        drawRoundRect(
+            brush = rimBrush,
+            topLeft = Offset(halfStroke, halfStroke),
+            size = Size(innerW, innerH),
+            cornerRadius = innerCr,
+            style = Stroke(width = strokeWidthPx),
+        )
+    }
+}
+
+fun Modifier.liquidPress(
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.965f else 1f,
+        animationSpec = KenjiMotion.PressSpring,
+        label = "liquid_press_scale",
+    )
+    val overlayAlpha by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.05f else 0f,
+        animationSpec = KenjiMotion.PressSpring,
+        label = "liquid_press_overlay",
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .drawWithContent {
+            drawContent()
+            if (overlayAlpha > 0.001f) {
+                drawRect(Color.White.copy(alpha = overlayAlpha))
+            }
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+        ) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        }
+}
 
 fun Modifier.liquidPress(
     interactionSource: MutableInteractionSource,
@@ -44,15 +169,442 @@ fun Modifier.liquidPress(
 ): Modifier = composed {
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.95f else 1f,
-        animationSpec = KenjiMotion.liquidSpring,
-        label = "liquid_press_scale",
+        targetValue = if (pressed && enabled) 0.965f else 1f,
+        animationSpec = KenjiMotion.PressSpring,
+        label = "liquid_press_scale_legacy",
     )
     this.graphicsLayer {
         scaleX = scale
         scaleY = scale
     }
 }
+
+@Composable
+fun KenjiInsetGroup(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 22.dp,
+    isDanger: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier.opaqueGlassCard(cornerRadius = cornerRadius, isDanger = isDanger),
+        content = content,
+    )
+}
+
+@Composable
+fun KenjiHairlineDivider(
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp)
+            .height(0.5.dp)
+            .background(KenjiColors.HairlineSubtle),
+    )
+}
+
+@Composable
+fun <T> KenjiSegmentedControl(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    accentColor: (T) -> Color = { KenjiColors.Primary },
+    modifier: Modifier = Modifier,
+) {
+    if (options.isEmpty()) return
+    val haptics = LocalHapticFeedback.current
+    val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
+    val density = LocalDensity.current
+
+    BoxWithConstraints(
+        modifier = modifier
+            .height(36.dp)
+            .background(KenjiColors.SurfaceInset, RoundedCornerShape(14.dp))
+            .padding(3.dp),
+    ) {
+        val segmentWidthDp = maxWidth / options.size
+        val segmentWidthPx = with(density) { segmentWidthDp.toPx() }
+        val thumbOffsetPx by animateFloatAsState(
+            targetValue = selectedIndex * segmentWidthPx,
+            animationSpec = KenjiMotion.PillSpring,
+            label = "segment_thumb_offset",
+        )
+
+        Box(
+            modifier = Modifier
+                .width(segmentWidthDp)
+                .height(30.dp)
+                .graphicsLayer {
+                    translationX = thumbOffsetPx
+                }
+                .drawWithCache {
+                    val cr = CornerRadius(11.dp.toPx(), 11.dp.toPx())
+                    val strokePx = 0.75.dp.toPx()
+                    val half = strokePx / 2f
+                    val rim = Brush.verticalGradient(
+                        0f to KenjiColors.HairlineTop,
+                        0.45f to Color.Transparent,
+                    )
+                    onDrawBehind {
+                        drawRoundRect(
+                            color = KenjiColors.SurfaceElevated,
+                            cornerRadius = cr,
+                        )
+                        drawRoundRect(
+                            brush = rim,
+                            topLeft = Offset(half, half),
+                            size = Size((size.width - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f)),
+                            cornerRadius = CornerRadius((cr.x - half).coerceAtLeast(0f), (cr.y - half).coerceAtLeast(0f)),
+                            style = Stroke(width = strokePx),
+                        )
+                    }
+                },
+        )
+
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            options.forEach { option ->
+                val isSelected = option == selected
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) accentColor(option) else KenjiColors.Secondary,
+                    animationSpec = spring(dampingRatio = 1.0f, stiffness = 158f),
+                    label = "segment_text_color",
+                )
+                val interactionSource = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                        ) {
+                            if (!isSelected) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(option)
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label(option),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = textColor,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun KenjiTonalField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    placeholder: String = "",
+    singleLine: Boolean = true,
+    isMono: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (label.isNotEmpty()) {
+            Text(
+                text = label.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = KenjiColors.Muted,
+                    letterSpacing = 0.6.sp,
+                ),
+            )
+        }
+        val textStyle: TextStyle = if (isMono) {
+            KenjiTypographyMono.copy(
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = KenjiColors.Primary,
+            )
+        } else {
+            MaterialTheme.typography.bodyMedium.copy(
+                color = KenjiColors.Primary,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(KenjiColors.SurfaceInset, RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (value.isEmpty() && placeholder.isNotEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = textStyle.copy(color = KenjiColors.Muted),
+                    maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = singleLine,
+                textStyle = textStyle,
+                cursorBrush = SolidColor(KenjiColors.Primary),
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+fun KenjiCapsuleButton(
+    text: String,
+    onClick: () -> Unit,
+    isPrimary: Boolean = true,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val bgColor = when {
+        !enabled -> KenjiColors.SurfaceCard
+        isPrimary -> KenjiColors.Primary
+        else -> KenjiColors.SurfaceElevated
+    }
+    val textColor = when {
+        !enabled -> KenjiColors.Muted
+        isPrimary -> KenjiColors.OnPrimary
+        else -> KenjiColors.Primary
+    }
+    Box(
+        modifier = modifier
+            .height(52.dp)
+            .liquidPress(enabled = enabled, onClick = onClick)
+            .background(bgColor, RoundedCornerShape(26.dp))
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                color = textColor,
+                fontWeight = FontWeight.SemiBold,
+            ),
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+class RubberBandOverscrollEffect(
+    private val scope: CoroutineScope,
+    private val maxPullPx: Float = 260f,
+) : OverscrollEffect {
+    private val overscrollY = Animatable(0f)
+
+    override val isInProgress: Boolean
+        get() = abs(overscrollY.value) > 0.5f
+
+    override val effectModifier: Modifier = Modifier.graphicsLayer {
+        translationY = overscrollY.value
+    }
+
+    override fun applyToScroll(
+        delta: Offset,
+        source: NestedScrollSource,
+        performScroll: (Offset) -> Offset,
+    ): Offset {
+        val current = overscrollY.value
+        var remainingDelta = delta
+        var consumedByOverscroll = 0f
+
+        if (abs(current) > 0.5f && delta.y != 0f && (current > 0f) != (delta.y > 0f)) {
+            val next = if (abs(delta.y) >= abs(current)) 0f else current + delta.y
+            consumedByOverscroll = next - current
+            remainingDelta = Offset(delta.x, delta.y - consumedByOverscroll)
+            scope.launch { overscrollY.snapTo(next) }
+        }
+
+        val consumedByContent = performScroll(remainingDelta)
+        val unconsumedY = remainingDelta.y - consumedByContent.y
+
+        if (abs(unconsumedY) > 0.5f && source == NestedScrollSource.UserInput) {
+            val currentVal = overscrollY.value
+            val damping = 0.32f / (1f + abs(currentVal) / maxPullPx)
+            val next = (currentVal + unconsumedY * damping).coerceIn(-maxPullPx, maxPullPx)
+            scope.launch { overscrollY.snapTo(next) }
+        }
+
+        return Offset(consumedByContent.x, delta.y)
+    }
+
+    override suspend fun applyToFling(
+        velocity: Velocity,
+        performFling: suspend (Velocity) -> Velocity,
+    ) {
+        val remaining = performFling(velocity)
+        if (abs(overscrollY.value) > 0.5f || abs(remaining.y) > 0f) {
+            overscrollY.animateTo(
+                targetValue = 0f,
+                animationSpec = KenjiMotion.SmoothSpring,
+                initialVelocity = remaining.y * 0.25f,
+            )
+        }
+    }
+}
+
+@Composable
+fun rememberRubberBandOverscrollEffect(): RubberBandOverscrollEffect {
+    val scope = rememberCoroutineScope()
+    return remember(scope) { RubberBandOverscrollEffect(scope) }
+}
+
+@Composable
+fun KenjiSheetOverlay(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    onProgressChange: (Float) -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val shellUpdater = LocalSheetProgressUpdater.current
+    var sheetHeightPx by remember { mutableFloatStateOf(900f) }
+
+    LaunchedEffect(progress) {
+        snapshotFlow { progress.value.coerceIn(0f, 1f) }
+            .collectLatest { p ->
+                onProgressChange(p)
+                shellUpdater(p)
+            }
+    }
+
+    LaunchedEffect(visible) {
+        progress.animateTo(
+            targetValue = if (visible) 1f else 0f,
+            animationSpec = KenjiMotion.SheetSpring,
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            onProgressChange(0f)
+            shellUpdater(0f)
+        }
+    }
+
+    BackHandler(enabled = visible) {
+        onDismiss()
+    }
+
+    if (visible || progress.value > 0.002f) {
+        val p = progress.value.coerceIn(0f, 1f)
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            val scrimInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f * p))
+                    .clickable(
+                        interactionSource = scrimInteraction,
+                        indication = null,
+                    ) {
+                        onDismiss()
+                    },
+            )
+
+            val dragState = rememberDraggableState { deltaY ->
+                val height = sheetHeightPx.coerceAtLeast(300f)
+                val next = (progress.value - deltaY / height).coerceIn(0f, 1f)
+                scope.launch { progress.snapTo(next) }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { sheetHeightPx = it.height.toFloat() }
+                    .graphicsLayer {
+                        translationY = (1f - p) * sheetHeightPx
+                    }
+                    .draggable(
+                        state = dragState,
+                        orientation = Orientation.Vertical,
+                        onDragStopped = { velocity ->
+                            if (progress.value < 0.68f || velocity > 900f) {
+                                onDismiss()
+                            } else {
+                                scope.launch {
+                                    progress.animateTo(1f, KenjiMotion.SheetSpring)
+                                }
+                            }
+                        },
+                    )
+                    .drawWithCache {
+                        val r = 28.dp.toPx()
+                        val strokePx = 0.75.dp.toPx()
+                        val half = strokePx / 2f
+                        onDrawBehind {
+                            drawRoundRect(
+                                color = KenjiColors.SurfaceElevated,
+                                size = Size(size.width, size.height + r),
+                                cornerRadius = CornerRadius(r, r),
+                            )
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    0f to KenjiColors.HairlineTop,
+                                    0.18f to Color.Transparent,
+                                ),
+                                topLeft = Offset(half, half),
+                                size = Size((size.width - strokePx).coerceAtLeast(0f), size.height + r),
+                                cornerRadius = CornerRadius((r - half).coerceAtLeast(0f), (r - half).coerceAtLeast(0f)),
+                                style = Stroke(width = strokePx),
+                            )
+                        }
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {}
+                    .navigationBarsPadding()
+                    .imePadding(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(4.dp)
+                        .background(KenjiColors.HairlineTop, CircleShape),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Backward-compatible v1 components (kept during screen overhaul)
+// -----------------------------------------------------------------------------
 
 enum class LiquidButtonStyle {
     PRIMARY,
@@ -63,7 +615,7 @@ enum class LiquidButtonStyle {
 @Composable
 fun LiquidCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 22.dp,
     isHighlighted: Boolean = false,
     isAlert: Boolean = false,
     onClick: (() -> Unit)? = null,
@@ -71,51 +623,15 @@ fun LiquidCard(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
-    val shape: Shape = RoundedCornerShape(cornerRadius)
-
-    val bgBrush = when {
-        isAlert -> Brush.verticalGradient(listOf(KenjiColors.DangerSurfaceTop, KenjiColors.DangerSurfaceBottom))
-        else -> Brush.verticalGradient(listOf(KenjiColors.SurfaceTop, KenjiColors.SurfaceBottom))
-    }
-
-    val borderBrush = when {
-        isAlert -> Brush.verticalGradient(
-            listOf(KenjiColors.DangerBorder, KenjiColors.DangerBorder, KenjiColors.ShadowBottom),
-        )
-        isHighlighted -> Brush.verticalGradient(
-            listOf(KenjiColors.Primary, KenjiColors.Secondary, KenjiColors.Border),
-        )
-        else -> Brush.verticalGradient(
-            listOf(KenjiColors.SpecularTop, KenjiColors.SideEdge, KenjiColors.ShadowBottom),
-        )
-    }
-
-    val interactionSource = remember { MutableInteractionSource() }
-    val interactiveModifier = if (onClick != null) {
-        Modifier
-            .liquidPress(interactionSource = interactionSource, enabled = enabled)
-            .clip(shape)
-            .background(brush = bgBrush, shape = shape)
-            .border(width = 1.dp, brush = borderBrush, shape = shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = KenjiColors.Ripple),
-                enabled = enabled,
-            ) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
+    val pressMod = if (onClick != null) {
+        Modifier.liquidPress(enabled = enabled, onClick = onClick)
     } else {
         Modifier
-            .clip(shape)
-            .background(brush = bgBrush, shape = shape)
-            .border(width = 1.dp, brush = borderBrush, shape = shape)
     }
-
     Column(
         modifier = modifier
-            .then(interactiveModifier)
+            .then(pressMod)
+            .opaqueGlassCard(cornerRadius = cornerRadius, isDanger = isAlert)
             .padding(contentPadding),
         content = content,
     )
@@ -127,64 +643,28 @@ fun LiquidButton(
     modifier: Modifier = Modifier,
     style: LiquidButtonStyle = LiquidButtonStyle.PRIMARY,
     enabled: Boolean = true,
-    cornerRadius: Dp = 16.dp,
+    cornerRadius: Dp = 26.dp,
     minHeight: Dp = 48.dp,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(cornerRadius)
-
-    val bgBrush = when {
-        !enabled -> Brush.verticalGradient(listOf(KenjiColors.PressedBottom, KenjiColors.SurfaceBottom))
-        style == LiquidButtonStyle.PRIMARY -> Brush.verticalGradient(
-            listOf(KenjiColors.PrimaryTop, KenjiColors.PrimaryBottom),
-        )
-        style == LiquidButtonStyle.DANGER -> Brush.verticalGradient(
-            listOf(KenjiColors.DangerSurfaceTop, KenjiColors.DangerSurfaceBottom),
-        )
-        else -> Brush.verticalGradient(listOf(KenjiColors.SurfaceTop, KenjiColors.SurfaceBottom))
+    val bgColor = when {
+        !enabled -> KenjiColors.SurfaceCard
+        style == LiquidButtonStyle.PRIMARY -> KenjiColors.Primary
+        style == LiquidButtonStyle.DANGER -> KenjiColors.DangerSurface
+        else -> KenjiColors.SurfaceElevated
     }
-
-    val borderBrush = when {
-        !enabled -> Brush.verticalGradient(listOf(KenjiColors.Border, KenjiColors.ShadowBottom))
-        style == LiquidButtonStyle.PRIMARY -> Brush.verticalGradient(
-            listOf(KenjiColors.PrimaryTop, KenjiColors.PrimaryBottom),
-        )
-        style == LiquidButtonStyle.DANGER -> Brush.verticalGradient(
-            listOf(KenjiColors.DangerBorder, KenjiColors.ShadowBottom),
-        )
-        else -> Brush.verticalGradient(
-            listOf(KenjiColors.SpecularTop, KenjiColors.SideEdge, KenjiColors.ShadowBottom),
-        )
-    }
-
     val contentColor = when {
         !enabled -> KenjiColors.Muted
-        style == LiquidButtonStyle.PRIMARY -> KenjiColors.Canvas
+        style == LiquidButtonStyle.PRIMARY -> KenjiColors.OnPrimary
         style == LiquidButtonStyle.DANGER -> KenjiColors.Danger
         else -> KenjiColors.Primary
     }
-
     Box(
         modifier = modifier
             .heightIn(min = minHeight)
-            .liquidPress(interactionSource = interactionSource, enabled = enabled)
-            .clip(shape)
-            .background(brush = bgBrush, shape = shape)
-            .border(width = 1.dp, brush = borderBrush, shape = shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = KenjiColors.Ripple),
-                enabled = enabled,
-            ) {
-                haptics.performHapticFeedback(
-                    if (style == LiquidButtonStyle.PRIMARY) HapticFeedbackType.LongPress
-                    else HapticFeedbackType.TextHandleMove,
-                )
-                onClick()
-            }
+            .liquidPress(enabled = enabled, onClick = onClick)
+            .background(bgColor, RoundedCornerShape(cornerRadius))
             .padding(contentPadding),
         contentAlignment = Alignment.Center,
     ) {
@@ -212,48 +692,26 @@ fun LiquidChip(
     modifier: Modifier = Modifier,
     isAlert: Boolean = false,
     isEmphasized: Boolean = false,
-    minHeight: Dp = 44.dp,
+    minHeight: Dp = 40.dp,
     cornerRadius: Dp = 12.dp,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(cornerRadius)
-
-    val bgBrush = when {
-        selected && isAlert -> Brush.verticalGradient(listOf(KenjiColors.Danger, KenjiColors.Danger))
-        selected -> Brush.verticalGradient(listOf(KenjiColors.PrimaryTop, KenjiColors.PrimaryBottom))
-        else -> Brush.verticalGradient(listOf(KenjiColors.PressedTop, KenjiColors.PressedBottom))
+    val bgColor = when {
+        selected && isAlert -> KenjiColors.Danger
+        selected -> KenjiColors.Primary
+        else -> KenjiColors.SurfaceInset
     }
-
-    val borderBrush = when {
-        selected && isAlert -> Brush.verticalGradient(listOf(KenjiColors.Danger, KenjiColors.DangerBorder))
-        selected -> Brush.verticalGradient(listOf(KenjiColors.PrimaryTop, KenjiColors.PrimaryBottom))
-        isEmphasized -> Brush.verticalGradient(listOf(KenjiColors.Secondary, KenjiColors.Border))
-        else -> Brush.verticalGradient(listOf(KenjiColors.SpecularTop, KenjiColors.ShadowBottom))
-    }
-
     val contentColor = when {
-        selected -> KenjiColors.Canvas
+        selected -> KenjiColors.OnPrimary
         isEmphasized -> KenjiColors.Primary
         else -> KenjiColors.Secondary
     }
-
     Box(
         modifier = modifier
             .heightIn(min = minHeight)
-            .liquidPress(interactionSource = interactionSource)
-            .clip(shape)
-            .background(brush = bgBrush, shape = shape)
-            .border(width = 1.dp, brush = borderBrush, shape = shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = KenjiColors.Ripple),
-            ) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
+            .liquidPress(onClick = onClick)
+            .background(bgColor, RoundedCornerShape(cornerRadius))
             .padding(contentPadding),
         contentAlignment = Alignment.Center,
     ) {

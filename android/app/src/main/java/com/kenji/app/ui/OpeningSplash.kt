@@ -1,8 +1,7 @@
 package com.kenji.app.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -18,7 +17,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -29,43 +27,68 @@ fun OpeningSplash(
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scale = remember { Animatable(0.82f) }
+    val scale = remember { Animatable(0.90f) }
     val alpha = remember { Animatable(0f) }
+    val containerAlpha = remember { Animatable(1f) }
+    val containerTranslationY = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        val scaleJob = launch {
+        val enterScale = launch {
             scale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
+                animationSpec = KenjiMotion.SmoothSpring,
             )
         }
-        val alphaJob = launch {
+        val enterAlpha = launch {
             alpha.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 220),
+                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
             )
         }
-        scaleJob.join()
-        alphaJob.join()
-        delay(180)
+        delay(320L)
+        enterScale.cancel()
+        enterAlpha.cancel()
+
+        val exitScale = launch {
+            scale.animateTo(
+                targetValue = 1.04f,
+                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+            )
+        }
+        val exitShift = launch {
+            containerTranslationY.animateTo(
+                targetValue = -12f,
+                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+            )
+        }
+        val exitAlpha = launch {
+            containerAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+            )
+        }
+        exitScale.join()
+        exitShift.join()
+        exitAlpha.join()
         onFinished()
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer {
+                this.alpha = containerAlpha.value
+            }
             .background(KenjiColors.Canvas),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(
             modifier = Modifier
-                .size(116.dp)
+                .size(88.dp)
                 .graphicsLayer {
                     scaleX = scale.value
                     scaleY = scale.value
+                    translationY = containerTranslationY.value.dp.toPx()
                     this.alpha = alpha.value
                 },
         ) {
@@ -73,25 +96,18 @@ fun OpeningSplash(
             val h = size.height
             val cx = w / 2f
             val cy = h / 2f
-            val radius = w * 0.48f
 
-            // #232323 circle with subtle #343330 hairline border
+            // Borderless #2A2925 circle
             drawCircle(
-                color = KenjiColors.Surface,
-                radius = radius,
+                color = KenjiColors.SurfaceCardTop,
+                radius = w * 0.5f,
                 center = Offset(cx, cy),
             )
-            drawCircle(
-                color = KenjiColors.Border,
-                radius = radius,
-                center = Offset(cx, cy),
-                style = Stroke(width = 1.5.dp.toPx()),
-            )
 
-            // Scale factor from 512x512 launcher vector coordinates
+            // Folded-ribbon K scaled from 512x512 coordinates
             val s = w / 512f
 
-            // Left vertical pill/monolith (#F2F0EB)
+            // Left vertical monolith (#F2F0EB)
             drawRoundRect(
                 color = KenjiColors.Primary,
                 topLeft = Offset(158f * s, 152f * s),
@@ -99,7 +115,7 @@ fun OpeningSplash(
                 cornerRadius = CornerRadius(22f * s, 22f * s),
             )
 
-            // Upper-right folded wing (#A8A6A1)
+            // Upper-right folded wing (#A6A39D)
             val upperWing = Path().apply {
                 moveTo(224f * s, 256f * s)
                 lineTo(312f * s, 158f * s)
@@ -110,7 +126,7 @@ fun OpeningSplash(
             }
             drawPath(path = upperWing, color = KenjiColors.Secondary)
 
-            // Lower-right crisp off-white check/leg (#F2F0EB)
+            // Lower-right leg (#F2F0EB)
             val lowerLeg = Path().apply {
                 moveTo(224f * s, 256f * s)
                 lineTo(256f * s, 226f * s)

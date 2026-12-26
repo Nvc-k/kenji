@@ -1,8 +1,11 @@
 .superpowers/
 node_modules/
 .wrangler/
-android/.gradle/
-android/app/build/
-android/local.properties
+.gradle/
+build/
+local.properties
 *.jks
 *.keystore
+.local-sdk/
+.idea/
+Preview/

@@ -1,12 +1,9 @@
 package com.kenji.app.data.remote
 
-import com.kenji.app.domain.ActiveLang
-import com.kenji.app.domain.DayMode
-import com.kenji.app.domain.DayType
-import com.kenji.app.domain.ErrorEntry
-import com.kenji.app.domain.ExtraEntry
-import com.kenji.app.domain.LogItem
-import com.kenji.app.domain.ScheduleTier
+import com.kenji.domain.model.IstDate
+import com.kenji.domain.sync.SyncPullResponse
+import com.kenji.domain.sync.SyncPushRequest
+import com.kenji.domain.sync.SyncPushResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
@@ -20,128 +17,144 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
-data class SyncMutationDto(
-    @SerialName("mutation_id") val mutationId: String,
-    @SerialName("date") val date: String,
-    @SerialName("version") val version: Int,
-    @SerialName("day_type") val dayType: DayType,
-    @SerialName("schedule_tier") val scheduleTier: ScheduleTier,
-    @SerialName("day_mode") val dayMode: DayMode,
-    @SerialName("active_lang") val activeLang: ActiveLang,
-    @SerialName("energy") val energy: Int,
-    @SerialName("note") val note: String? = null,
-    @SerialName("items") val items: List<LogItem>,
-    @SerialName("extras") val extras: List<ExtraEntry>,
+data class HealthResponse(
+    val ok: Boolean,
+    val version: String,
+    val dbOk: Boolean,
+    val serverTimeIst: String
 )
 
 @Serializable
-data class SyncPushRequest(
-    @SerialName("mutations") val mutations: List<SyncMutationDto>,
-    @SerialName("error_entries") val errorEntries: List<ErrorEntry> = emptyList(),
+data class DailySummaryResponse(
+    val date: String,
+    val dayMode: String,
+    val cbseSec: Int,
+    val videoSec: Int,
+    val solveSec: Int,
+    val penDeficitSec: Int,
+    val langSec: Int,
+    val ankiSec: Int,
+    val errorsDueCount: Int
 )
 
-@Serializable
-data class SyncPushResultDto(
-    @SerialName("mutation_id") val mutationId: String,
-    @SerialName("date") val date: String,
-    @SerialName("status") val status: String,
-    @SerialName("sync_seq") val syncSeq: Long,
-    @SerialName("version") val version: Int,
+data class PushHttpResult(
+    val statusCode: Int,
+    val response: SyncPushResponse
 )
 
-@Serializable
-data class SyncPushResponse(
-    @SerialName("results") val results: List<SyncPushResultDto>,
-)
+interface KenjiApi {
+    suspend fun health(baseUrl: String): HealthResponse
+    suspend fun push(baseUrl: String, token: String, request: SyncPushRequest): PushHttpResult
+    suspend fun pull(baseUrl: String, token: String, sinceMs: Long, limit: Int = 200): SyncPullResponse
+    suspend fun summary(baseUrl: String, token: String, dateIst: IstDate): DailySummaryResponse
+    suspend fun exportJsonl(baseUrl: String, token: String): String
+}
 
-@Serializable
-data class SyncPullLogDto(
-    @SerialName("date") val date: String,
-    @SerialName("sync_seq") val syncSeq: Long = 0L,
-    @SerialName("version") val version: Int = 1,
-    @SerialName("day_type") val dayType: DayType? = null,
-    @SerialName("schedule_tier") val scheduleTier: ScheduleTier? = null,
-    @SerialName("day_mode") val dayMode: DayMode? = null,
-    @SerialName("active_lang") val activeLang: ActiveLang? = null,
-    @SerialName("energy") val energy: Int? = null,
-    @SerialName("note") val note: String? = null,
-    @SerialName("items") val items: List<LogItem> = emptyList(),
-    @SerialName("extras") val extras: List<ExtraEntry> = emptyList(),
-)
-
-@Serializable
-data class SyncPullResponse(
-    @SerialName("cursor") val cursor: Long,
-    @SerialName("logs") val logs: List<SyncPullLogDto>,
-    @SerialName("error_entries") val errorEntries: List<ErrorEntry> = emptyList(),
-)
-
-class KenjiApiClient {
-    val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-        explicitNulls = false
-    }
+class KenjiApiClient(
+    private val json: Json = DefaultSyncJson
+) : KenjiApi {
 
     private val client = HttpClient(OkHttp) {
         install(ContentNegotiation) {
-            json(this@KenjiApiClient.json)
+            json(json)
         }
         install(HttpTimeout) {
             requestTimeoutMillis = 20_000
             connectTimeoutMillis = 10_000
+            socketTimeoutMillis = 20_000
         }
     }
 
-    suspend fun push(
-        apiUrl: String,
-        apiKey: String,
-        request: SyncPushRequest,
-    ): Result<SyncPushResponse> = runCatching {
-        val response = client.post("${apiUrl.trimEnd('/')}/v1/sync/push") {
-            header(HttpHeaders.Authorization, "Bearer $apiKey")
+    override suspend fun health(baseUrl: String): HealthResponse {
+        val cleanUrl = baseUrl.trimEnd('/')
+        val response = client.get("$cleanUrl/v1/health")
+        if (!response.status.isSuccess()) {
+            throw ApiException(response.status.value, response.bodyAsText())
+        }
+        return response.body()
+    }
+
+    override suspend fun push(
+        baseUrl: String,
+        token: String,
+        request: SyncPushRequest
+    ): PushHttpResult {
+        val cleanUrl = baseUrl.trimEnd('/')
+        val response = client.post("$cleanUrl/v1/sync/push") {
+            header(HttpHeaders.Authorization, "Bearer $token")
             contentType(ContentType.Application.Json)
             setBody(request)
         }
-        if (!response.status.isSuccess()) {
-            error("Push failed (${response.status.value}): ${response.bodyAsText()}")
+        val status = response.status.value
+        if (response.status.isSuccess() || response.status == HttpStatusCode.UnprocessableEntity) {
+            val bodyText = response.bodyAsText()
+            val parsed = json.decodeFromString<SyncPushResponse>(bodyText)
+            return PushHttpResult(statusCode = status, response = parsed)
         }
-        response.body()
+        throw ApiException(status, response.bodyAsText())
     }
 
-    suspend fun pull(
-        apiUrl: String,
-        apiKey: String,
-        cursor: Long,
-    ): Result<SyncPullResponse> = runCatching {
-        val response = client.get("${apiUrl.trimEnd('/')}/v1/sync/pull") {
-            header(HttpHeaders.Authorization, "Bearer $apiKey")
-            parameter("cursor", cursor)
+    override suspend fun pull(
+        baseUrl: String,
+        token: String,
+        sinceMs: Long,
+        limit: Int
+    ): SyncPullResponse {
+        val cleanUrl = baseUrl.trimEnd('/')
+        val response = client.get("$cleanUrl/v1/sync/pull") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            parameter("sinceMs", sinceMs)
+            parameter("limit", limit)
         }
         if (!response.status.isSuccess()) {
-            error("Pull failed (${response.status.value}): ${response.bodyAsText()}")
+            throw ApiException(response.status.value, response.bodyAsText())
         }
-        response.body()
+        return response.body()
     }
 
-    suspend fun exportJsonl(
-        apiUrl: String,
-        apiKey: String,
-    ): Result<String> = runCatching {
-        val response = client.get("${apiUrl.trimEnd('/')}/v1/export.jsonl") {
-            header(HttpHeaders.Authorization, "Bearer $apiKey")
+    override suspend fun summary(
+        baseUrl: String,
+        token: String,
+        dateIst: IstDate
+    ): DailySummaryResponse {
+        val cleanUrl = baseUrl.trimEnd('/')
+        val response = client.get("$cleanUrl/v1/summary") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            parameter("date", dateIst.iso)
         }
         if (!response.status.isSuccess()) {
-            error("Export failed (${response.status.value}): ${response.bodyAsText()}")
+            throw ApiException(response.status.value, response.bodyAsText())
         }
-        response.bodyAsText()
+        return response.body()
+    }
+
+    override suspend fun exportJsonl(baseUrl: String, token: String): String {
+        val cleanUrl = baseUrl.trimEnd('/')
+        val response = client.get("$cleanUrl/v1/export.jsonl") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+        }
+        if (!response.status.isSuccess()) {
+            throw ApiException(response.status.value, response.bodyAsText())
+        }
+        return response.bodyAsText()
+    }
+
+    companion object {
+        val DefaultSyncJson: Json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+            classDiscriminator = "entityType"
+        }
     }
 }
+
+class ApiException(val statusCode: Int, val rawBody: String) :
+    RuntimeException("Kenji API error ($statusCode): $rawBody")

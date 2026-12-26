@@ -1,5 +1,7 @@
 package com.kenji.app
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -8,13 +10,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.kenji.app.data.anki.AnkiContentProviderReader
 import com.kenji.app.ui.KenjiAppShell
 import com.kenji.app.ui.KenjiTheme
-import com.kenji.app.ui.KenjiViewModel
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: KenjiViewModel by viewModels()
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Refresh is handled in ON_RESUME by KenjiAppShell
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -23,9 +31,29 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         requestHighestRefreshRate()
+        requestStartupPermissions()
+
+        val container = (application as KenjiApplication).container
         setContent {
             KenjiTheme {
-                KenjiAppShell(viewModel = viewModel)
+                KenjiAppShell(
+                    container = container,
+                    onRequestAnkiPermission = {
+                        permissionLauncher.launch(AnkiContentProviderReader.ANKI_PERMISSION)
+                    }
+                )
+            }
+        }
+    }
+
+    private fun requestStartupPermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }

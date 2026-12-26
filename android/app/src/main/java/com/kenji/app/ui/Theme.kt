@@ -1,115 +1,190 @@
 package com.kenji.app.ui
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import com.kenji.app.R
 
 object KenjiColors {
+    val Backdrop = Color(0xFF161512)
     val Canvas = Color(0xFF21201C)
-    val Surface = Color(0xFF232323)
-    val SurfaceTop = Color(0xFF292825)
-    val SurfaceBottom = Color(0xFF22211E)
-    val Pressed = Color(0xFF2B2A27)
-    val PressedTop = Color(0xFF31302C)
-    val PressedBottom = Color(0xFF282723)
-    val SpecularTop = Color(0xFF3C3A36)
-    val SideEdge = Color(0xFF2D2C28)
-    val ShadowBottom = Color(0xFF181714)
-    val Border = Color(0xFF343330)
+    val SurfaceInset = Color(0xFF1A1916)
+    val SurfaceCard = Color(0xFF272623)
+    val SurfaceCardTop = Color(0xFF2A2925)
+    val SurfaceElevated = Color(0xFF2F2E2A)
+    val DockBackground = Color(0xFF2B2A26)
+    val DockActivePill = Color(0xFF3A3934)
+    val HairlineTop = Color(0xFF3D3C38)
+    val HairlineSubtle = Color(0xFF31302C)
+    val DockTopRim = Color(0xFF403F3B)
     val Primary = Color(0xFFF2F0EB)
-    val PrimaryTop = Color(0xFFF6F4EF)
+    val OnPrimary = Color(0xFF1B1A17)
+    val Secondary = Color(0xFFA6A39D)
+    val Muted = Color(0xFF6F6D68)
+    val Danger = Color(0xFFD87A6C)
+    val DangerSurface = Color(0xFF2E2220)
+    val DangerRim = Color(0xFF5B3832)
+
+    // Backward-compatible aliases during screen transition
+    val Surface = SurfaceCard
+    val SurfaceTop = SurfaceCardTop
+    val SurfaceBottom = SurfaceCard
+    val Pressed = SurfaceElevated
+    val PressedTop = SurfaceElevated
+    val PressedBottom = SurfaceCard
+    val SpecularTop = HairlineTop
+    val SideEdge = HairlineSubtle
+    val ShadowBottom = Backdrop
+    val Border = HairlineSubtle
+    val PrimaryTop = Primary
     val PrimaryBottom = Color(0xFFE5E2DC)
-    val Secondary = Color(0xFFA8A6A1)
-    val Muted = Color(0xFF6E6C68)
-    val Danger = Color(0xFFC96A5B)
-    val DangerSurfaceTop = Color(0xFF322320)
-    val DangerSurfaceBottom = Color(0xFF261B19)
-    val DangerBorder = Color(0xFF7D453D)
-    val Ripple = Color(0x28F2F0EB)
+    val DangerSurfaceTop = DangerSurface
+    val DangerSurfaceBottom = DangerSurface
+    val DangerBorder = DangerRim
+    val Ripple = Color(0x0DF2F0EB)
 }
 
 object KenjiMotion {
-    val expressiveSpring = spring<IntSize>(
-        dampingRatio = Spring.DampingRatioLowBouncy,
-        stiffness = Spring.StiffnessMediumLow,
-    )
-    val crispSpring = spring<Float>(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMedium,
-    )
-    val liquidSpring = spring<Float>(
-        dampingRatio = 0.62f,
-        stiffness = 420f,
-    )
-    val navPillSpring = spring<Dp>(
-        dampingRatio = 0.65f,
-        stiffness = 420f,
-    )
+    val PressSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 504f)
+    val PillSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 322f)
+    val SheetSpring = spring<Float>(dampingRatio = 0.84f, stiffness = 247f)
+    val ExpandSpring = spring<Float>(dampingRatio = 0.88f, stiffness = 224f)
+    val SmoothSpring = spring<Float>(dampingRatio = 1.00f, stiffness = 158f)
+
+    // Backward-compatible aliases
+    val expressiveSpring = spring<IntSize>(dampingRatio = 0.88f, stiffness = 224f)
+    val crispSpring = SmoothSpring
+    val liquidSpring = PressSpring
+    val navPillSpring = spring<Dp>(dampingRatio = 0.86f, stiffness = 322f)
 }
 
+@OptIn(ExperimentalTextApi::class)
+val KenjiSans = FontFamily(
+    Font(
+        resId = R.font.inter_variable,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(400),
+            FontVariation.Setting("opsz", 14f),
+        ),
+    ),
+    Font(
+        resId = R.font.inter_variable,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(500),
+            FontVariation.Setting("opsz", 12f),
+        ),
+    ),
+    Font(
+        resId = R.font.inter_variable,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(600),
+            FontVariation.Setting("opsz", 16f),
+        ),
+    ),
+    Font(
+        resId = R.font.inter_variable,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(700),
+            FontVariation.Setting("opsz", 22f),
+        ),
+    ),
+)
+
+val KenjiMono = FontFamily(
+    Font(resId = R.font.jetbrains_mono_regular, weight = FontWeight.Normal),
+    Font(resId = R.font.jetbrains_mono_medium, weight = FontWeight.Medium),
+)
+
+val KenjiTabular = TextStyle(
+    fontFamily = KenjiSans,
+    fontFeatureSettings = "tnum",
+)
+
+val KenjiTypographyMono = TextStyle(
+    fontFamily = KenjiMono,
+    fontWeight = FontWeight.Normal,
+    fontSize = 12.sp,
+    lineHeight = 16.sp,
+    fontFeatureSettings = "tnum",
+)
+
+// Backward-compatible alias
 val TabularMono = TextStyle(
-    fontFamily = FontFamily.Monospace,
+    fontFamily = KenjiMono,
     fontFeatureSettings = "tnum",
 )
 
 private val KenjiColorScheme = darkColorScheme(
     primary = KenjiColors.Primary,
-    onPrimary = KenjiColors.Canvas,
+    onPrimary = KenjiColors.OnPrimary,
     secondary = KenjiColors.Secondary,
     onSecondary = KenjiColors.Canvas,
     background = KenjiColors.Canvas,
     onBackground = KenjiColors.Primary,
-    surface = KenjiColors.Surface,
+    surface = KenjiColors.SurfaceCard,
     onSurface = KenjiColors.Primary,
-    surfaceVariant = KenjiColors.Pressed,
+    surfaceVariant = KenjiColors.SurfaceElevated,
     onSurfaceVariant = KenjiColors.Secondary,
-    outline = KenjiColors.Border,
+    outline = KenjiColors.HairlineSubtle,
     error = KenjiColors.Danger,
-    onError = KenjiColors.Canvas,
+    onError = KenjiColors.OnPrimary,
 )
 
 private val KenjiTypography = Typography(
+    displaySmall = TextStyle(
+        fontFamily = KenjiSans,
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.6).sp,
+    ),
     titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = KenjiSans,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
-        letterSpacing = (-0.2).sp,
+        letterSpacing = (-0.3).sp,
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = KenjiSans,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
+        letterSpacing = (-0.2).sp,
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = KenjiSans,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
     ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = KenjiSans,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
     ),
     labelSmall = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = KenjiSans,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        fontFeatureSettings = "tnum",
     ),
 )
 
