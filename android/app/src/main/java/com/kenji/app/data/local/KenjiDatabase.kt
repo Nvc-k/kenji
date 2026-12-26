@@ -57,7 +57,7 @@ import com.kenji.domain.model.IstClock
         DailyPillarAggregateView::class,
         DailySubjectPenScreenView::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class KenjiDatabase : RoomDatabase() {
@@ -111,6 +111,13 @@ abstract class KenjiDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE study_sessions ADD COLUMN log_source TEXT NOT NULL DEFAULT 'LOG_NOW'")
+                db.execSQL("ALTER TABLE study_sessions ADD COLUMN time_variance_min INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun create(context: Context, clock: IstClock): KenjiDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -118,7 +125,7 @@ abstract class KenjiDatabase : RoomDatabase() {
                 DATABASE_NAME
             )
                 // Zero fallbackToDestructiveMigration(): every future schema change requires an explicit Migration(n, n+1).
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

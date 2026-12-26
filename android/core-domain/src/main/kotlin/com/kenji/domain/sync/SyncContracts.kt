@@ -9,6 +9,7 @@ import com.kenji.domain.model.DeadlineWindow
 import com.kenji.domain.model.ErrorStatus
 import com.kenji.domain.model.IstDate
 import com.kenji.domain.model.LanguagePhase
+import com.kenji.domain.model.LogSource
 import com.kenji.domain.model.MistakeType
 import com.kenji.domain.model.Pillar
 import com.kenji.domain.model.ScheduleTier
@@ -51,6 +52,8 @@ data class StudySessionPayload(
     val customLabel: String? = null,
     val note: String = "",
     val scheduledBlockId: String? = null,
+    val logSource: LogSource = LogSource.LOG_NOW,
+    val timeVarianceMin: Int = 0,
     val createdAtMs: Long,
     val updatedAtMs: Long,
     val deletedAtMs: Long? = null

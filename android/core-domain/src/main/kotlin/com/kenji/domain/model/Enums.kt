@@ -11,6 +11,12 @@ enum class DayMode {
 }
 
 @Serializable
+enum class LogSource {
+    LOG_NOW,
+    CUSTOM_TIME
+}
+
+@Serializable
 enum class StudyPhase {
     BASE_MATH_A,
     BASE_MATH_B,

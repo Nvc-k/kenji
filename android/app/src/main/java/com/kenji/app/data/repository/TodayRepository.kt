@@ -25,6 +25,7 @@ import com.kenji.domain.model.DeadlineWindow
 import com.kenji.domain.model.IstClock
 import com.kenji.domain.model.IstDate
 import com.kenji.domain.model.LanguagePhase
+import com.kenji.domain.model.LogSource
 import com.kenji.domain.model.Pillar
 import com.kenji.domain.model.ScheduleTier
 import com.kenji.domain.model.SessionKind
@@ -229,7 +230,9 @@ class TodayRepository(
         customLabel: String? = null,
         note: String = "",
         scheduledBlockId: String? = null,
-        loggedAtMsOverride: Long? = null
+        loggedAtMsOverride: Long? = null,
+        logSource: LogSource = LogSource.LOG_NOW,
+        timeVarianceMin: Int = 0
     ): StudySessionEntity {
         require(durationSec >= 0) { "durationSec must be non-negative" }
         val todayIst = clock.todayIst()
@@ -253,6 +256,8 @@ class TodayRepository(
                 customLabel = customLabel?.takeIf { it.isNotBlank() },
                 note = note.trim(),
                 scheduledBlockId = scheduledBlockId,
+                logSource = logSource.name,
+                timeVarianceMin = timeVarianceMin,
                 createdAtMs = nowMs,
                 updatedAtMs = nowMs,
                 deletedAtMs = null
@@ -701,6 +706,8 @@ private fun StudySessionEntity.toPayload() = StudySessionPayload(
     customLabel = customLabel,
     note = note,
     scheduledBlockId = scheduledBlockId,
+    logSource = runCatching { LogSource.valueOf(logSource) }.getOrDefault(LogSource.LOG_NOW),
+    timeVarianceMin = timeVarianceMin,
     createdAtMs = createdAtMs,
     updatedAtMs = updatedAtMs,
     deletedAtMs = deletedAtMs

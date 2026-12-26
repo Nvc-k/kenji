@@ -25,6 +25,7 @@ data class KenjiSettings(
     val timerSubjectId: String? = null,
     val timerChapterId: String? = null,
     val timerStartDateIst: String? = null,
+    val timerNote: String = "",
     val dismissedBacklogDate: String? = null,
     val dismissedBacklogKeys: Set<String> = emptySet(),
     val activeAnkiDeckName: String = DEFAULT_ANKI_DECK_NAME
@@ -46,6 +47,7 @@ class SettingsDataStore(private val context: Context) {
             timerSubjectId = prefs[KEY_TIMER_SUBJECT_ID],
             timerChapterId = prefs[KEY_TIMER_CHAPTER_ID],
             timerStartDateIst = prefs[KEY_TIMER_START_DATE_IST],
+            timerNote = prefs[KEY_TIMER_NOTE] ?: "",
             dismissedBacklogDate = prefs[KEY_DISMISSED_BACKLOG_DATE],
             dismissedBacklogKeys = prefs[KEY_DISMISSED_BACKLOG_KEYS] ?: emptySet(),
             activeAnkiDeckName = prefs[KEY_ACTIVE_ANKI_DECK_NAME]?.takeIf { it.isNotBlank() }
@@ -73,7 +75,8 @@ class SettingsDataStore(private val context: Context) {
         kind: String,
         subjectId: String?,
         chapterId: String?,
-        startDateIst: String
+        startDateIst: String,
+        note: String = ""
     ) {
         context.settingsDataStore.edit { prefs ->
             prefs[KEY_TIMER_STARTED_AT_MS] = startedAtMs
@@ -81,6 +84,7 @@ class SettingsDataStore(private val context: Context) {
             if (subjectId != null) prefs[KEY_TIMER_SUBJECT_ID] = subjectId else prefs.remove(KEY_TIMER_SUBJECT_ID)
             if (chapterId != null) prefs[KEY_TIMER_CHAPTER_ID] = chapterId else prefs.remove(KEY_TIMER_CHAPTER_ID)
             prefs[KEY_TIMER_START_DATE_IST] = startDateIst
+            prefs[KEY_TIMER_NOTE] = note.trim()
         }
     }
 
@@ -91,6 +95,7 @@ class SettingsDataStore(private val context: Context) {
             prefs.remove(KEY_TIMER_SUBJECT_ID)
             prefs.remove(KEY_TIMER_CHAPTER_ID)
             prefs.remove(KEY_TIMER_START_DATE_IST)
+            prefs.remove(KEY_TIMER_NOTE)
         }
     }
 
@@ -134,6 +139,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_TIMER_SUBJECT_ID = stringPreferencesKey("timer_subject_id")
         private val KEY_TIMER_CHAPTER_ID = stringPreferencesKey("timer_chapter_id")
         private val KEY_TIMER_START_DATE_IST = stringPreferencesKey("timer_start_date_ist")
+        private val KEY_TIMER_NOTE = stringPreferencesKey("timer_note")
         private val KEY_DISMISSED_BACKLOG_DATE = stringPreferencesKey("dismissed_backlog_date")
         private val KEY_DISMISSED_BACKLOG_KEYS = stringSetPreferencesKey("dismissed_backlog_keys")
         private val KEY_ACTIVE_ANKI_DECK_NAME = stringPreferencesKey("active_anki_deck_name")

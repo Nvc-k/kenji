@@ -2,6 +2,7 @@ package com.kenji.domain.sync
 
 import com.kenji.domain.model.DayMode
 import com.kenji.domain.model.IstDate
+import com.kenji.domain.model.LogSource
 import com.kenji.domain.model.Pillar
 import com.kenji.domain.model.ScheduleTier
 import com.kenji.domain.model.SessionKind
@@ -53,6 +54,8 @@ class SyncContractsTest {
                         customLabel = null,
                         note = "Matrices ex 3.2",
                         scheduledBlockId = "sched_midday_cbse",
+                        logSource = LogSource.CUSTOM_TIME,
+                        timeVarianceMin = 15,
                         createdAtMs = 1700000001000L,
                         updatedAtMs = 1700000005000L,
                         deletedAtMs = null

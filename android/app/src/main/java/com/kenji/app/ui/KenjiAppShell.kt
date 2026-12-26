@@ -199,7 +199,6 @@ fun KenjiAppShell(
                             onToggleScheduleBlock = todayViewModel::toggleScheduleBlock,
                             onMoveScheduleBlock = todayViewModel::moveScheduleBlock,
                             onDeleteScheduleBlock = todayViewModel::deleteScheduleBlock,
-                            onDismissBacklogBlock = todayViewModel::dismissBacklogBlock,
                             onRequestAnkiPermission = onRequestAnkiPermission,
                             onJumpToErrors = { selectedTab = KenjiTab.ERRORS },
                             onJumpToStudy = { selectedTab = KenjiTab.STUDY },

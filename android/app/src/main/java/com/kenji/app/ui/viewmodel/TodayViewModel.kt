@@ -45,6 +45,7 @@ import com.kenji.domain.model.DeadlineWindow
 import com.kenji.domain.model.IstClock
 import com.kenji.domain.model.IstDate
 import com.kenji.domain.model.LanguagePhase
+import com.kenji.domain.model.LogSource
 import com.kenji.domain.model.Pillar
 import com.kenji.domain.model.ScheduleTier
 import com.kenji.domain.model.SessionKind
@@ -133,6 +134,7 @@ data class TodayUiState(
     val timerSubjectId: String? = null,
     val timerChapterId: String? = null,
     val timerStartDateIst: String? = null,
+    val timerNote: String = "",
     val nowIstMinuteOfDay: Int = 12 * 60
 ) {
     val forceZeroNewCards: Boolean
@@ -312,11 +314,6 @@ class TodayViewModel(
             ?: SessionKind.SOLVE_PEN
 
         val nowIstTime = Instant.ofEpochMilli(meta.clockEpochMs).atZone(IstDate.IST_ZONE).toLocalTime()
-        val dismissedKeys = if (sec.settings.dismissedBacklogDate == todayIst.iso) {
-            sec.settings.dismissedBacklogKeys
-        } else {
-            emptySet()
-        }
         val completedBlockKeys = core.langBlocks.filter { it.completed }.map { it.blockKey }.toSet()
         val loggedSecByBlockId = core.sessions
             .filter { it.scheduledBlockId != null }
@@ -351,7 +348,7 @@ class TodayViewModel(
             ankiDueCount = meta.ankiLive.totalDueCount,
             immersionLoggedSec = langSessionSec,
             loggedBlocks = completedBlockKeys,
-            dismissedKeys = dismissedKeys,
+            dismissedKeys = emptySet(),
             scheduleBlocks = domainScheduleBlocks,
             loggedSecByBlockId = loggedSecByBlockId
         )
@@ -396,6 +393,7 @@ class TodayViewModel(
             timerSubjectId = sec.settings.timerSubjectId,
             timerChapterId = sec.settings.timerChapterId,
             timerStartDateIst = sec.settings.timerStartDateIst,
+            timerNote = sec.settings.timerNote,
             nowIstMinuteOfDay = nowIstTime.hour * 60 + nowIstTime.minute
         )
     }.stateIn(
@@ -427,7 +425,9 @@ class TodayViewModel(
         customLabel: String? = null,
         note: String = "",
         scheduledBlockId: String? = null,
-        loggedAtMsOverride: Long? = null
+        loggedAtMsOverride: Long? = null,
+        logSource: LogSource = LogSource.LOG_NOW,
+        timeVarianceMin: Int = 0
     ) {
         if (durationMin <= 0) return
         val currentDate = todayIstFlow.value
@@ -444,7 +444,9 @@ class TodayViewModel(
                 customLabel = customLabel,
                 note = note,
                 scheduledBlockId = scheduledBlockId,
-                loggedAtMsOverride = loggedAtMsOverride
+                loggedAtMsOverride = loggedAtMsOverride,
+                logSource = logSource,
+                timeVarianceMin = timeVarianceMin
             )
             refreshStreak(currentDate)
             SyncWorker.enqueueImmediate(appContext)
@@ -455,14 +457,16 @@ class TodayViewModel(
         kind: SessionKind,
         subjectId: String?,
         chapterId: String?,
-        label: String
+        label: String,
+        note: String = ""
     ) {
         val intent = StudyTimerService.startIntent(
             context = appContext,
             kind = kind.name,
             label = label,
             subjectId = subjectId,
-            chapterId = chapterId
+            chapterId = chapterId,
+            note = note
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             appContext.startForegroundService(intent)
@@ -497,7 +501,10 @@ class TodayViewModel(
                     chapterId = chapterId,
                     kind = kind,
                     durationSec = elapsedSec,
-                    penVerified = kind.isPenVerified()
+                    penVerified = kind.isPenVerified(),
+                    note = snap.timerNote,
+                    logSource = LogSource.LOG_NOW,
+                    timeVarianceMin = 0
                 )
                 refreshStreak(startDate)
                 SyncWorker.enqueueImmediate(appContext)
@@ -539,7 +546,9 @@ class TodayViewModel(
     fun confirmScheduleBlock(
         block: TodayScheduleBlock,
         modeTag: DayMode = DayMode.NORMAL,
-        loggedAtMsOverride: Long? = null
+        loggedAtMsOverride: Long? = null,
+        logSource: LogSource = LogSource.LOG_NOW,
+        timeVarianceMin: Int = 0
     ) {
         val remainingMin = ((block.targetSec - block.loggedSec).coerceAtLeast(60) / 60).coerceAtLeast(1)
         val blockId = block.id.ifBlank { null }
@@ -565,7 +574,9 @@ class TodayViewModel(
                         penVerified = false,
                         modeTag = modeTag,
                         scheduledBlockId = blockId,
-                        loggedAtMsOverride = loggedAtMsOverride
+                        loggedAtMsOverride = loggedAtMsOverride,
+                        logSource = logSource,
+                        timeVarianceMin = timeVarianceMin
                     )
                     refreshStreak(currentDate)
                     SyncWorker.enqueueImmediate(appContext)
@@ -584,7 +595,9 @@ class TodayViewModel(
                     penVerified = block.defaultKind.isPenVerified(),
                     modeTag = modeTag,
                     scheduledBlockId = blockId,
-                    loggedAtMsOverride = loggedAtMsOverride
+                    loggedAtMsOverride = loggedAtMsOverride,
+                    logSource = logSource,
+                    timeVarianceMin = timeVarianceMin
                 )
             }
             else -> {
@@ -597,7 +610,9 @@ class TodayViewModel(
                     penVerified = false,
                     modeTag = modeTag,
                     scheduledBlockId = blockId,
-                    loggedAtMsOverride = loggedAtMsOverride
+                    loggedAtMsOverride = loggedAtMsOverride,
+                    logSource = logSource,
+                    timeVarianceMin = timeVarianceMin
                 )
             }
         }

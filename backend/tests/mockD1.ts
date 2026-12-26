@@ -35,8 +35,13 @@ export class SqliteD1Database {
       resolve(process.cwd(), 'migrations/0002_today_v2_telemetry.sql'),
       'utf-8',
     );
+    const migration0003 = readFileSync(
+      resolve(process.cwd(), 'migrations/0003_log_timing_telemetry.sql'),
+      'utf-8',
+    );
     this.db.exec(migration0001);
     this.db.exec(migration0002);
+    this.db.exec(migration0003);
   }
 
   prepare(sql: string): D1PreparedStatement {

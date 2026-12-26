@@ -39,6 +39,10 @@ data class StudySessionEntity(
     val note: String = "",
     @ColumnInfo(name = "scheduled_block_id")
     val scheduledBlockId: String? = null,
+    @ColumnInfo(name = "log_source")
+    val logSource: String = "LOG_NOW",
+    @ColumnInfo(name = "time_variance_min")
+    val timeVarianceMin: Int = 0,
     @ColumnInfo(name = "created_at_ms")
     val createdAtMs: Long,
     @ColumnInfo(name = "updated_at_ms")

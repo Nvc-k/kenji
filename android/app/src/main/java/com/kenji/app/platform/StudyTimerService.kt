@@ -34,6 +34,7 @@ class StudyTimerService : Service() {
                 val subjectId = intent.getStringExtra(EXTRA_SUBJECT_ID)
                 val chapterId = intent.getStringExtra(EXTRA_CHAPTER_ID)
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: kind
+                val note = intent.getStringExtra(EXTRA_NOTE) ?: ""
                 val startedAtMs = container.clock.nowEpochMs()
                 val startDateIst = container.clock.todayIst().iso
 
@@ -54,7 +55,8 @@ class StudyTimerService : Service() {
                         kind = kind,
                         subjectId = subjectId,
                         chapterId = chapterId,
-                        startDateIst = startDateIst
+                        startDateIst = startDateIst,
+                        note = note
                     )
                 }
             }
@@ -117,19 +119,22 @@ class StudyTimerService : Service() {
         const val EXTRA_SUBJECT_ID = "subject_id"
         const val EXTRA_CHAPTER_ID = "chapter_id"
         const val EXTRA_LABEL = "label"
+        const val EXTRA_NOTE = "note"
 
         fun startIntent(
             context: Context,
             kind: String,
             label: String,
             subjectId: String? = null,
-            chapterId: String? = null
+            chapterId: String? = null,
+            note: String = ""
         ): Intent = Intent(context, StudyTimerService::class.java).apply {
             action = ACTION_START
             putExtra(EXTRA_KIND, kind)
             putExtra(EXTRA_LABEL, label)
             putExtra(EXTRA_SUBJECT_ID, subjectId)
             putExtra(EXTRA_CHAPTER_ID, chapterId)
+            putExtra(EXTRA_NOTE, note)
         }
 
         fun stopIntent(context: Context): Intent =

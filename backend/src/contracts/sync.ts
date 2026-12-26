@@ -6,6 +6,8 @@ export const SyncOpSchema = z.enum(['UPSERT', 'DELETE']);
 
 export const DayModeSchema = z.enum(['NORMAL', 'CRUNCH', 'FLOOR', 'REST']);
 
+export const LogSourceSchema = z.enum(['LOG_NOW', 'CUSTOM_TIME']);
+
 export const StudyPhaseSchema = z.enum([
   'BASE_MATH_A',
   'BASE_MATH_B',
@@ -100,6 +102,8 @@ export const StudySessionPayloadSchema = z.object({
   customLabel: z.string().nullable().optional().default(null),
   note: z.string().optional().default(''),
   scheduledBlockId: z.string().nullable().optional().default(null),
+  logSource: LogSourceSchema.optional().default('LOG_NOW'),
+  timeVarianceMin: z.number().int().min(0).max(180).optional().default(0),
   createdAtMs: z.number().int().nonnegative(),
   updatedAtMs: z.number().int().nonnegative(),
   deletedAtMs: z.number().int().nonnegative().nullable().optional().default(null),

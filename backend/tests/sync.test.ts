@@ -480,6 +480,8 @@ describe('Sync Push & Pull', () => {
                 customLabel: null,
                 note: 'Integration pyqs',
                 scheduledBlockId: 'sched_midday_cbse',
+                logSource: 'CUSTOM_TIME',
+                timeVarianceMin: 15,
                 createdAtMs: 1700000000123,
                 updatedAtMs: 1700000000123,
                 deletedAtMs: null,
@@ -522,6 +524,8 @@ describe('Sync Push & Pull', () => {
     expect(sess).toBeDefined();
     expect(JSON.parse(sess!.payloadJson).modeTag).toBe('CRUNCH');
     expect(JSON.parse(sess!.payloadJson).scheduledBlockId).toBe('sched_midday_cbse');
+    expect(JSON.parse(sess!.payloadJson).logSource).toBe('CUSTOM_TIME');
+    expect(JSON.parse(sess!.payloadJson).timeVarianceMin).toBe(15);
     expect(block).toBeDefined();
     expect(JSON.parse(block!.payloadJson).title).toBe('Evening Physics Drill');
   });

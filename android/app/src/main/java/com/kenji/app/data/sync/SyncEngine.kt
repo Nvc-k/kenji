@@ -334,6 +334,8 @@ class RoomSyncStore(
                         customLabel = p.customLabel,
                         note = p.note,
                         scheduledBlockId = p.scheduledBlockId,
+                        logSource = p.logSource.name,
+                        timeVarianceMin = p.timeVarianceMin,
                         createdAtMs = p.createdAtMs,
                         updatedAtMs = p.updatedAtMs,
                         deletedAtMs = p.deletedAtMs

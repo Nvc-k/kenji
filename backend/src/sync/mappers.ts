@@ -60,6 +60,8 @@ export function dbRowToPayload(entityType: EntityType, row: Record<string, unkno
         customLabel: row.custom_label ?? null,
         note: row.note ?? '',
         scheduledBlockId: row.scheduled_block_id ?? null,
+        logSource: row.log_source ?? 'LOG_NOW',
+        timeVarianceMin: Number(row.time_variance_min ?? 0),
         createdAtMs: Number(row.created_at_ms),
         updatedAtMs: Number(row.updated_at_ms),
         deletedAtMs: row.deleted_at_ms !== null && row.deleted_at_ms !== undefined ? Number(row.deleted_at_ms) : null,

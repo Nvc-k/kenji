@@ -37,8 +37,8 @@ function buildUpsertStatement(db: D1Database, m: SyncMutationInput): D1PreparedS
       const deletedAtMs = m.op === 'DELETE' ? (p.deletedAtMs ?? p.updatedAtMs) : (p.deletedAtMs ?? null);
       return db
         .prepare(
-          `INSERT INTO study_sessions (id, date, pillar, subject_id, chapter_id, mode, duration_sec, pen_verified, logged_at_ms, logged_hour_ist, mode_tag, custom_label, note, scheduled_block_id, created_at_ms, updated_at_ms, deleted_at_ms)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO study_sessions (id, date, pillar, subject_id, chapter_id, mode, duration_sec, pen_verified, logged_at_ms, logged_hour_ist, mode_tag, custom_label, note, scheduled_block_id, log_source, time_variance_min, created_at_ms, updated_at_ms, deleted_at_ms)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              date = excluded.date,
              pillar = excluded.pillar,
@@ -53,6 +53,8 @@ function buildUpsertStatement(db: D1Database, m: SyncMutationInput): D1PreparedS
              custom_label = excluded.custom_label,
              note = excluded.note,
              scheduled_block_id = excluded.scheduled_block_id,
+             log_source = excluded.log_source,
+             time_variance_min = excluded.time_variance_min,
              created_at_ms = excluded.created_at_ms,
              updated_at_ms = excluded.updated_at_ms,
              deleted_at_ms = excluded.deleted_at_ms`,
@@ -72,6 +74,8 @@ function buildUpsertStatement(db: D1Database, m: SyncMutationInput): D1PreparedS
           p.customLabel ?? null,
           p.note ?? '',
           p.scheduledBlockId ?? null,
+          p.logSource ?? 'LOG_NOW',
+          p.timeVarianceMin ?? 0,
           p.createdAtMs,
           p.updatedAtMs,
           deletedAtMs,
