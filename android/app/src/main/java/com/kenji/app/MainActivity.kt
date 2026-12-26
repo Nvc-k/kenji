@@ -1,6 +1,7 @@
 package com.kenji.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -11,12 +12,18 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.kenji.app.data.anki.AnkiContentProviderReader
 import com.kenji.app.ui.KenjiAppShell
 import com.kenji.app.ui.KenjiTheme
 
 class MainActivity : ComponentActivity() {
+
+    private var pendingStartTab by mutableStateOf<String?>(null)
+    private var pendingOpenTimerPillar by mutableStateOf<String?>(null)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -30,6 +37,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.parseColor("#21201C")),
         )
         super.onCreate(savedInstanceState)
+        handleLaunchIntent(intent)
         requestHighestRefreshRate()
         requestStartupPermissions()
 
@@ -38,11 +46,34 @@ class MainActivity : ComponentActivity() {
             KenjiTheme {
                 KenjiAppShell(
                     container = container,
+                    pendingStartTab = pendingStartTab,
+                    pendingOpenTimerPillar = pendingOpenTimerPillar,
+                    onConsumeLaunchExtras = {
+                        pendingStartTab = null
+                        pendingOpenTimerPillar = null
+                    },
                     onRequestAnkiPermission = {
                         permissionLauncher.launch(AnkiContentProviderReader.ANKI_PERMISSION)
                     }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent == null) return
+        val tab = intent.getStringExtra(EXTRA_START_TAB)
+        if (!tab.isNullOrBlank()) {
+            pendingStartTab = tab
+        }
+        if (intent.getBooleanExtra(EXTRA_OPEN_TIMER, false)) {
+            pendingOpenTimerPillar = intent.getStringExtra(EXTRA_TIMER_PILLAR) ?: "CBSE"
         }
     }
 
@@ -81,5 +112,11 @@ class MainActivity : ComponentActivity() {
             params.preferredRefreshRate = bestMode.refreshRate
             window.attributes = params
         }
+    }
+
+    companion object {
+        const val EXTRA_START_TAB = "extra_start_tab"
+        const val EXTRA_OPEN_TIMER = "extra_open_timer"
+        const val EXTRA_TIMER_PILLAR = "extra_timer_pillar"
     }
 }

@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -52,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -60,6 +62,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -92,9 +95,20 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Lucide
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.shadow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -104,12 +118,18 @@ val LocalSheetProgressUpdater = staticCompositionLocalOf<(Float) -> Unit> { {} }
 
 @Stable
 class SheetPortalState {
+    @Stable
     internal class Entry(
-        val visible: Boolean,
-        val onDismiss: () -> Unit,
-        val onProgressChange: (Float) -> Unit,
-        val content: @Composable () -> Unit,
-    )
+        visible: Boolean,
+        onDismiss: () -> Unit,
+        onProgressChange: (Float) -> Unit,
+        content: @Composable () -> Unit,
+    ) {
+        var visible by mutableStateOf(visible)
+        var onDismiss by mutableStateOf(onDismiss)
+        var onProgressChange by mutableStateOf(onProgressChange)
+        var content by mutableStateOf(content)
+    }
 
     internal val entries = mutableStateMapOf<Any, Entry>()
     internal val progressMap = mutableStateMapOf<Any, Float>()
@@ -117,19 +137,8 @@ class SheetPortalState {
     val maxProgress: Float
         get() = progressMap.values.maxOrNull() ?: 0f
 
-    internal fun upsert(
-        key: Any,
-        visible: Boolean,
-        onDismiss: () -> Unit,
-        onProgressChange: (Float) -> Unit,
-        content: @Composable () -> Unit,
-    ) {
-        entries[key] = Entry(
-            visible = visible,
-            onDismiss = onDismiss,
-            onProgressChange = onProgressChange,
-            content = content,
-        )
+    internal fun register(key: Any, entry: Entry) {
+        entries[key] = entry
     }
 
     internal fun remove(key: Any) {
@@ -640,9 +649,8 @@ fun KenjiSheetOverlay(
     val currentOnProgressChange by rememberUpdatedState(onProgressChange)
     val currentContent by rememberUpdatedState(content)
 
-    SideEffect {
-        portal.upsert(
-            key = entryKey,
+    val entry = remember(entryKey) {
+        SheetPortalState.Entry(
             visible = visible,
             onDismiss = { currentOnDismiss() },
             onProgressChange = { p -> currentOnProgressChange(p) },
@@ -650,9 +658,178 @@ fun KenjiSheetOverlay(
         )
     }
 
+    LaunchedEffect(visible) {
+        entry.visible = visible
+    }
+
     DisposableEffect(portal, entryKey) {
+        portal.register(entryKey, entry)
         onDispose {
             portal.remove(entryKey)
+        }
+    }
+}
+
+@Composable
+fun <T> KenjiDropdown(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    var triggerWidthPx by remember { mutableIntStateOf(0) }
+    var triggerHeightPx by remember { mutableIntStateOf(0) }
+    val gapPx = with(density) { 4.dp.roundToPx() }
+    val dropdownWidthDp = with(density) { triggerWidthPx.toDp() }
+
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .onSizeChanged {
+                    triggerWidthPx = it.width
+                    triggerHeightPx = it.height
+                }
+                .clip(RoundedCornerShape(14.dp))
+                .background(KenjiColors.SurfaceInset)
+                .border(1.dp, KenjiColors.HairlineSubtle, RoundedCornerShape(14.dp))
+                .clickable { onExpandedChange(!expanded) }
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label(selected),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    color = KenjiColors.Primary,
+                    fontWeight = FontWeight.Medium,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "▾",
+                style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
+            )
+        }
+
+        if (expanded) {
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, triggerHeightPx + gapPx),
+                properties = PopupProperties(focusable = true),
+                onDismissRequest = { onExpandedChange(false) },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .then(if (triggerWidthPx > 0) Modifier.width(dropdownWidthDp) else Modifier)
+                        .shadow(8.dp, RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(KenjiColors.SurfaceElevated)
+                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(16.dp)),
+                ) {
+                    options.forEachIndexed { idx, opt ->
+                        val isSelected = opt == selected
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .background(if (isSelected) KenjiColors.SageSurface else Color.Transparent)
+                                .clickable {
+                                    onSelect(opt)
+                                    onExpandedChange(false)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = label(opt),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = if (isSelected) KenjiColors.Sage else KenjiColors.Primary,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Lucide.Check,
+                                    contentDescription = "Selected",
+                                    tint = KenjiColors.Sage,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+                        if (idx < options.lastIndex) {
+                            KenjiHairlineDivider()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun KenjiSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) KenjiColors.SageSurface else KenjiColors.SurfaceInset,
+        animationSpec = spring(dampingRatio = 1.00f, stiffness = 158f),
+        label = "switch_track",
+    )
+    val rimColor by animateColorAsState(
+        targetValue = if (checked) KenjiColors.SageRim else KenjiColors.HairlineSubtle,
+        animationSpec = spring(dampingRatio = 1.00f, stiffness = 158f),
+        label = "switch_rim",
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = if (checked) KenjiColors.Sage else KenjiColors.Muted,
+        animationSpec = spring(dampingRatio = 1.00f, stiffness = 158f),
+        label = "switch_thumb",
+    )
+    val travelPx = with(density) { 18.dp.toPx() }
+    val thumbOffset by animateFloatAsState(
+        targetValue = if (checked) travelPx else 0f,
+        animationSpec = KenjiMotion.PillSpring,
+        label = "switch_offset",
+    )
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 44.dp, height = 26.dp)
+                .clip(CircleShape)
+                .background(trackColor)
+                .border(1.dp, rimColor, CircleShape)
+                .padding(3.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { translationX = thumbOffset }
+                    .clip(CircleShape)
+                    .background(thumbColor),
+            )
         }
     }
 }

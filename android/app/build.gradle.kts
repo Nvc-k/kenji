@@ -16,8 +16,8 @@ android {
         applicationId = "com.kenji.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 6
-        versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "2.0.5"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 7
+        versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
         val defaultApiUrl = (System.getenv("KENJI_API_URL")?.takeIf { it.isNotBlank() }
             ?: "https://kenji-api.kenji-backend.workers.dev")

@@ -22,6 +22,9 @@ import com.kenji.app.data.repository.StudyRepository
 import com.kenji.app.data.repository.TodayRepository
 import com.kenji.app.data.sync.SyncWorker
 import com.kenji.app.platform.StudyTimerService
+import com.kenji.domain.engine.AdaptiveBacklogEngine
+import com.kenji.domain.engine.AdaptiveBacklogSummary
+import com.kenji.domain.engine.DailyPillarBalance
 import com.kenji.domain.engine.DailyTargets
 import com.kenji.domain.engine.DeadlineCalculator
 import com.kenji.domain.engine.IstWindow
@@ -122,6 +125,7 @@ data class TodayUiState(
         ankiDueCount = 0,
         immersionLoggedSec = 0
     ),
+    val adaptiveBacklog: AdaptiveBacklogSummary = AdaptiveBacklogSummary(),
     val streakEvaluation: StreakEvaluation = StreakEvaluation(
         status = StreakStatus.UNLIT,
         streakDays = 0,
@@ -157,6 +161,7 @@ class TodayViewModel(
     private val streakEvaluationFlow = MutableStateFlow(
         StreakEvaluation(status = StreakStatus.UNLIT, streakDays = 0, microCopy = "0d")
     )
+    private val rolling14dBalanceFlow = MutableStateFlow<List<DailyPillarBalance>>(emptyList())
     private val transientState = MutableStateFlow(TransientTodayState())
 
     private data class TransientTodayState(
@@ -182,6 +187,7 @@ class TodayViewModel(
             todayRepository.ensureDailyState(date)
             todayRepository.clearDismissedBacklogIfStale(date)
             refreshStreak(date)
+            rolling14dBalanceFlow.value = todayRepository.computeRolling14DayBalance(date)
             refreshAnki()
         }
     }
@@ -224,9 +230,18 @@ class TodayViewModel(
         istClockTick,
         streakEvaluationFlow,
         todayRepository.observeScheduleBlocks(),
+        rolling14dBalanceFlow,
         transientState
-    ) { ankiLive, clockEpochMs, streakEval, scheduleBlocks, transient ->
-        MetaTodayData(ankiLive, clockEpochMs, streakEval, scheduleBlocks, transient)
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        MetaTodayData(
+            ankiLive = values[0] as AnkiLiveSummary,
+            clockEpochMs = values[1] as Long,
+            streakEval = values[2] as StreakEvaluation,
+            scheduleBlocks = values[3] as List<ScheduleBlockEntity>,
+            rolling14d = values[4] as List<DailyPillarBalance>,
+            transient = values[5] as TransientTodayState
+        )
     }
 
     val uiState: StateFlow<TodayUiState> = combine(
@@ -352,6 +367,24 @@ class TodayViewModel(
             loggedSecByBlockId = loggedSecByBlockId
         )
 
+        val todayExtraSecByPillar = buildMap<Pillar, Int> {
+            for (p in listOf(Pillar.CBSE, Pillar.LANGUAGE, Pillar.OTHER)) {
+                val unlinkedSec = core.sessions
+                    .filter { it.scheduledBlockId == null && it.pillar == p.name }
+                    .sumOf { it.durationSec }
+                val linkedSurplus = domainScheduleBlocks
+                    .filter { it.pillar == p }
+                    .sumOf { b -> ((loggedSecByBlockId[b.id] ?: 0) - b.targetMin * 60).coerceAtLeast(0) }
+                put(p, unlinkedSec + linkedSurplus)
+            }
+        }
+        val adaptiveBacklog = AdaptiveBacklogEngine.allocate(
+            todayIst = todayIst,
+            todayWaitingBlocks = schedulePlan.waitingBlocks,
+            todayExtraSecByPillar = todayExtraSecByPillar,
+            rollingHistory14d = meta.rolling14d
+        )
+
         val streakEvaluation = meta.streakEval
 
         TodayUiState(
@@ -384,6 +417,7 @@ class TodayViewModel(
             activeDeadlines = activeDeadlines,
             errorsDueCount = sec.dueCount,
             schedulePlan = schedulePlan,
+            adaptiveBacklog = adaptiveBacklog,
             streakEvaluation = streakEvaluation,
             timerRunning = timerStarted != null,
             timerStartedAtMs = timerStarted,
@@ -672,6 +706,21 @@ class TodayViewModel(
         }
     }
 
+    fun reorderScheduleBlocks(orderedIds: List<String>) {
+        viewModelScope.launch {
+            todayRepository.reorderScheduleBlocks(orderedIds)
+            SyncWorker.enqueueImmediate(appContext)
+        }
+    }
+
+    fun softDeleteSession(sessionId: String) {
+        viewModelScope.launch {
+            todayRepository.softDeleteStudySession(sessionId)
+            refreshStreak()
+            SyncWorker.enqueueImmediate(appContext)
+        }
+    }
+
     fun acknowledgeDeadline(deadlineId: String) {
         viewModelScope.launch {
             todayRepository.acknowledgeDeadline(deadlineId)
@@ -701,6 +750,7 @@ class TodayViewModel(
         val clockEpochMs: Long,
         val streakEval: StreakEvaluation,
         val scheduleBlocks: List<ScheduleBlockEntity>,
+        val rolling14d: List<DailyPillarBalance>,
         val transient: TransientTodayState
     )
 }

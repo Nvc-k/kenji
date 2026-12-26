@@ -64,6 +64,7 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
                 <action android:name="com.kenji.app.ACTION_SCHEDULE_PING" />
                 <action android:name="com.kenji.app.ACTION_QUICK_CONFIRM" />
+                <action android:name="com.kenji.app.ACTION_STREAK_SAVER" />
             </intent-filter>
         </receiver>
 

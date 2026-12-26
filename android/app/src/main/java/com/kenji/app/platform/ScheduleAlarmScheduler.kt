@@ -70,6 +70,51 @@ class ScheduleAlarmScheduler(
                 )
             }
         }
+
+        scheduleStreakSaver(alarmManager, todayIst, nowMs)
+    }
+
+    private fun scheduleStreakSaver(
+        alarmManager: AlarmManager,
+        todayIst: IstDate,
+        nowMs: Long
+    ) {
+        val streakTime = LocalTime.of(20, 0)
+        val todayAt20 = ZonedDateTime.of(todayIst.toLocalDate(), streakTime, IstDate.IST_ZONE)
+            .toInstant()
+            .toEpochMilli()
+        val triggerAtMs = if (todayAt20 > nowMs) {
+            todayAt20
+        } else {
+            ZonedDateTime.of(todayIst.plusDays(1).toLocalDate(), streakTime, IstDate.IST_ZONE)
+                .toInstant()
+                .toEpochMilli()
+        }
+
+        val intent = Intent(context, ScheduleAlarmReceiver::class.java).apply {
+            action = ScheduleAlarmReceiver.ACTION_STREAK_SAVER
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE_STREAK_SAVER,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            alarmManager.canScheduleExactAlarms()
+        } else {
+            true
+        }
+        if (canExact) {
+            try {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
+            } catch (_: SecurityException) {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
+            }
+        } else {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
+        }
     }
 
     private fun nextTriggerMs(
@@ -104,6 +149,7 @@ class ScheduleAlarmScheduler(
 
     companion object {
         private const val REQUEST_CODE_BASE = 5200
+        const val REQUEST_CODE_STREAK_SAVER = 5999
 
         fun requestCodeFor(blockId: String): Int =
             REQUEST_CODE_BASE + (blockId.hashCode() and 0x0FFF)

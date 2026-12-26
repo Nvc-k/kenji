@@ -216,8 +216,9 @@ private fun PreviewTodayScreen() {
                 onAcknowledgeDeadline = {},
                 onSaveScheduleBlock = { _, _, _, _, _, _, _, _ -> },
                 onToggleScheduleBlock = { _, _ -> },
-                onMoveScheduleBlock = { _, _ -> },
+                onReorderScheduleBlocks = {},
                 onDeleteScheduleBlock = {},
+                onSoftDeleteSession = {},
                 onJumpToErrors = {},
                 onJumpToStudy = {},
                 contentPadding = PreviewPadding

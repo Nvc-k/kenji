@@ -105,6 +105,9 @@ enum class KenjiTab(
 @Composable
 fun KenjiAppShell(
     container: AppContainer,
+    pendingStartTab: String? = null,
+    pendingOpenTimerPillar: String? = null,
+    onConsumeLaunchExtras: () -> Unit = {},
     onRequestAnkiPermission: () -> Unit
 ) {
     val context = LocalContext.current
@@ -116,6 +119,19 @@ fun KenjiAppShell(
     val todayState by todayViewModel.uiState.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableStateOf(KenjiTab.TODAY) }
+    var openTimerPillarRequest by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pendingStartTab, pendingOpenTimerPillar) {
+        if (pendingStartTab == "today" || pendingOpenTimerPillar != null) {
+            selectedTab = KenjiTab.TODAY
+        }
+        if (pendingOpenTimerPillar != null) {
+            openTimerPillarRequest = pendingOpenTimerPillar
+        }
+        if (pendingStartTab != null || pendingOpenTimerPillar != null) {
+            onConsumeLaunchExtras()
+        }
+    }
     var visitedSettings by rememberSaveable { mutableStateOf(false) }
     var showSettingsDot by remember { mutableStateOf(false) }
     val sheetPortal = rememberSheetPortalState()
@@ -206,8 +222,11 @@ fun KenjiAppShell(
                             onAcknowledgeDeadline = todayViewModel::acknowledgeDeadline,
                             onSaveScheduleBlock = todayViewModel::saveScheduleBlock,
                             onToggleScheduleBlock = todayViewModel::toggleScheduleBlock,
-                            onMoveScheduleBlock = todayViewModel::moveScheduleBlock,
+                            onReorderScheduleBlocks = todayViewModel::reorderScheduleBlocks,
                             onDeleteScheduleBlock = todayViewModel::deleteScheduleBlock,
+                            onSoftDeleteSession = todayViewModel::softDeleteSession,
+                            pendingOpenTimerPillar = openTimerPillarRequest,
+                            onConsumeOpenTimer = { openTimerPillarRequest = null },
                             onRequestAnkiPermission = onRequestAnkiPermission,
                             onJumpToErrors = { selectedTab = KenjiTab.ERRORS },
                             onJumpToStudy = { selectedTab = KenjiTab.STUDY },

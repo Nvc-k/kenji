@@ -16,6 +16,11 @@ import com.kenji.app.MainActivity
 import com.kenji.app.R
 import com.kenji.app.data.anki.AnkiContentProviderReader
 import com.kenji.app.data.local.entity.ScheduleBlockEntity
+import com.kenji.domain.engine.AdaptiveBacklogEngine
+import com.kenji.domain.engine.IstWindow
+import com.kenji.domain.engine.StreakStatus
+import com.kenji.domain.engine.TodayBlockKind
+import com.kenji.domain.engine.TodayScheduleBlock
 import com.kenji.domain.model.DayMode
 import com.kenji.domain.model.IstDate
 import com.kenji.domain.model.Pillar
@@ -83,6 +88,22 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                 }
             }
 
+            ACTION_STREAK_SAVER -> {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val todayIst = container.clock.todayIst()
+                        val eval = container.todayRepository.computeStreakEvaluation(todayIst, 20)
+                        if (eval.streakDays > 0 && eval.status == StreakStatus.AT_RISK) {
+                            postStreakSaverNotification(context, eval.streakDays)
+                        }
+                        container.scheduleAlarmScheduler.rescheduleAll()
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
@@ -122,7 +143,68 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
             .filter { it.scheduledBlockId == block.id }
             .sumOf { it.durationSec }
         val thresholdSec = (block.targetMin * 60 * 8) / 10
-        return loggedSec < thresholdSec
+        if (loggedSec >= thresholdSec) return false
+
+        // Suppress redundant ping if unlinked/extra study or 14-day rolling surplus already covers this block
+        val pillar = runCatching { Pillar.valueOf(block.pillar) }.getOrDefault(Pillar.OTHER)
+        val kind = runCatching { SessionKind.valueOf(block.defaultKind) }.getOrDefault(SessionKind.CUSTOM)
+        val window = runCatching { IstWindow.valueOf(block.window) }.getOrDefault(IstWindow.MIDDAY)
+        val candidateBlock = TodayScheduleBlock(
+            id = block.id,
+            kind = TodayBlockKind.MIDDAY_CBSE,
+            window = window,
+            startTimeIst = block.startTimeIst,
+            title = block.title,
+            pillar = pillar,
+            defaultKind = kind,
+            targetSec = block.targetMin.coerceAtLeast(0) * 60,
+            loggedSec = loggedSec,
+            isCompleted = false
+        )
+        val extraByPillar = sessions
+            .filter { it.scheduledBlockId == null }
+            .groupBy { runCatching { Pillar.valueOf(it.pillar) }.getOrDefault(Pillar.OTHER) }
+            .mapValues { (_, list) -> list.sumOf { it.durationSec } }
+        val rolling14d = container.todayRepository.computeRolling14DayBalance(todayIst)
+        val adaptive = AdaptiveBacklogEngine.allocate(
+            todayIst = todayIst,
+            todayWaitingBlocks = listOf(candidateBlock),
+            todayExtraSecByPillar = extraByPillar,
+            rollingHistory14d = rolling14d
+        )
+        return adaptive.remainingWaitingBlocks.isNotEmpty()
+    }
+
+    private fun postStreakSaverNotification(context: Context, streakDays: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_START_TAB, "today")
+        }
+        val tapPending = PendingIntent.getActivity(
+            context,
+            ScheduleAlarmScheduler.REQUEST_CODE_STREAK_SAVER,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, KenjiApplication.CHANNEL_SCHEDULE)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Keep your ${streakDays}d streak alive")
+            .setContentText("Even 5m counts — log a quick block before midnight.")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(tapPending)
+            .build()
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        nm?.notify(ScheduleAlarmScheduler.REQUEST_CODE_STREAK_SAVER, notification)
     }
 
     private fun postScheduleNotification(context: Context, block: ScheduleBlockEntity) {
@@ -138,7 +220,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
 
         val tapIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_START_TAB, "today")
+            putExtra(MainActivity.EXTRA_START_TAB, "today")
         }
         val tapPending = PendingIntent.getActivity(
             context,
@@ -181,8 +263,9 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         } else {
             val timerIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(EXTRA_START_TAB, "today")
-                putExtra(EXTRA_OPEN_TIMER, true)
+                putExtra(MainActivity.EXTRA_START_TAB, "today")
+                putExtra(MainActivity.EXTRA_OPEN_TIMER, true)
+                putExtra(MainActivity.EXTRA_TIMER_PILLAR, block.pillar)
             }
             val timerPending = PendingIntent.getActivity(
                 context,
@@ -217,6 +300,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_SCHEDULE_PING = "com.kenji.app.ACTION_SCHEDULE_PING"
         const val ACTION_QUICK_CONFIRM = "com.kenji.app.ACTION_QUICK_CONFIRM"
+        const val ACTION_STREAK_SAVER = "com.kenji.app.ACTION_STREAK_SAVER"
         const val EXTRA_BLOCK_ID = "schedule_block_id"
         const val EXTRA_START_TAB = "extra_start_tab"
         const val EXTRA_OPEN_TIMER = "extra_open_timer"

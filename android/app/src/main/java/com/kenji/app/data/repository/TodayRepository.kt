@@ -15,6 +15,7 @@ import com.kenji.app.data.local.entity.LangBlockCompletionEntity
 import com.kenji.app.data.local.entity.LangConfigEntity
 import com.kenji.app.data.local.entity.ScheduleBlockEntity
 import com.kenji.app.data.local.entity.StudySessionEntity
+import com.kenji.domain.engine.DailyPillarBalance
 import com.kenji.domain.engine.StreakEvaluation
 import com.kenji.domain.engine.TodaySchedulePlanner
 import com.kenji.domain.model.AnkiBrakeState
@@ -544,6 +545,77 @@ class TodayRepository(
             )
         }
         onScheduleChanged()
+    }
+
+    suspend fun reorderScheduleBlocks(orderedIds: List<String>) {
+        if (orderedIds.isEmpty()) return
+        db.withTransaction {
+            val existingById = db.scheduleBlockDao().getAll().associateBy { it.id }
+            val nowMs = clock.nowEpochMs()
+            val updatedList = mutableListOf<ScheduleBlockEntity>()
+            orderedIds.forEachIndexed { idx, id ->
+                val existing = existingById[id] ?: return@forEachIndexed
+                val newOrder = (idx + 1) * 10
+                if (existing.sortOrder != newOrder) {
+                    val updated = existing.copy(sortOrder = newOrder, updatedAtMs = nowMs)
+                    updatedList += updated
+                    outboxEnqueuer.enqueue(
+                        entityType = "schedule_block",
+                        entityId = updated.id,
+                        mutation = SyncMutationInput.ScheduleBlockMutation(
+                            clientMutationId = UUID.randomUUID().toString(),
+                            op = SyncOp.UPSERT,
+                            baseUpdatedAtMs = existing.updatedAtMs,
+                            payload = updated.toPayload()
+                        ),
+                        createdAtMs = nowMs
+                    )
+                }
+            }
+            if (updatedList.isNotEmpty()) {
+                db.scheduleBlockDao().upsertAll(updatedList)
+            }
+        }
+        onScheduleChanged()
+    }
+
+    suspend fun computeRolling14DayBalance(todayIst: IstDate): List<DailyPillarBalance> {
+        val fromDate = todayIst.plusDays(-14)
+        val toDate = todayIst.plusDays(-1)
+        if (toDate < fromDate) return emptyList()
+
+        val sessions = db.studySessionDao().getRange(fromDate.iso, toDate.iso)
+            .filter { it.deletedAtMs == null }
+        val anki = db.ankiDailySnapshotDao().getRange(fromDate.iso, toDate.iso)
+        val blocks = db.scheduleBlockDao().getAll().filter { it.isEnabled && it.deletedAtMs == null }
+
+        val result = mutableListOf<DailyPillarBalance>()
+        var cursor = fromDate
+        while (cursor <= toDate) {
+            val iso = cursor.iso
+            val daySessions = sessions.filter { it.date == iso }
+            val dayAnkiSec = anki.filter { it.date == iso }.sumOf { it.durationSec }
+
+            for (pillar in listOf(Pillar.CBSE, Pillar.LANGUAGE, Pillar.OTHER)) {
+                val sessionSec = daySessions.filter { it.pillar == pillar.name }.sumOf { it.durationSec }
+                val loggedSec = if (pillar == Pillar.LANGUAGE) sessionSec + dayAnkiSec else sessionSec
+                val targetSec = blocks.filter { b ->
+                    b.pillar == pillar.name && when (b.daysMask.uppercase()) {
+                        "WEEKEND" -> cursor.isWeekend()
+                        "WEEKDAY" -> !cursor.isWeekend()
+                        else -> true
+                    }
+                }.sumOf { it.targetMin * 60 }
+                result += DailyPillarBalance(
+                    date = cursor,
+                    pillar = pillar,
+                    loggedSec = loggedSec,
+                    scheduledTargetSec = targetSec
+                )
+            }
+            cursor = cursor.plusDays(1)
+        }
+        return result
     }
 
     suspend fun logManualAnki(
