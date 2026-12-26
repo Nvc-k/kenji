@@ -1,6 +1,5 @@
 package com.kenji.app.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,18 +8,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,13 +33,12 @@ fun HistoryScreen(
     onSelectDate: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = LocalHapticFeedback.current
     val sortedLogs = logs.sortedByDescending { it.date }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "history_header") {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -62,16 +55,14 @@ fun HistoryScreen(
 
         if (sortedLogs.isEmpty()) {
             item(key = "empty_history") {
-                Surface(
-                    color = KenjiColors.Surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, KenjiColors.Border),
+                LiquidCard(
+                    cornerRadius = 20.dp,
+                    contentPadding = PaddingValues(18.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = "No logged days yet. Start logging in the Logger tab.",
                         style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Muted),
-                        modifier = Modifier.padding(16.dp),
                     )
                 }
             }
@@ -83,10 +74,7 @@ fun HistoryScreen(
                 HistoryDayCard(
                     log = log,
                     isSelected = log.date == selectedDateKey,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelectDate(log.date)
-                    },
+                    onClick = { onSelectDate(log.date) },
                 )
             }
         }
@@ -110,17 +98,14 @@ private fun HistoryDayCard(
         LocalDate.parse(log.date).format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US))
     }.getOrDefault(log.date)
 
-    Surface(
+    LiquidCard(
+        cornerRadius = 20.dp,
+        isHighlighted = isSelected,
+        contentPadding = PaddingValues(14.dp),
         onClick = onClick,
-        color = KenjiColors.Surface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, if (isSelected) KenjiColors.Primary else KenjiColors.Border),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -132,6 +117,9 @@ private fun HistoryDayCard(
                         color = KenjiColors.Primary,
                         fontWeight = FontWeight.SemiBold,
                     ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
                 Text(
                     text = "${log.dayMode.name.lowercase()} · E${log.energy}",

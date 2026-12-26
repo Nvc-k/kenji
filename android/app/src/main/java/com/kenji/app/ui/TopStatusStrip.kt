@@ -5,12 +5,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +21,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -60,21 +58,20 @@ fun TopStatusStrip(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Surface(
-            color = KenjiColors.Surface,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, KenjiColors.Border),
+        LiquidCard(
+            cornerRadius = 20.dp,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(
+                Row(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -94,7 +91,7 @@ fun TopStatusStrip(
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (activeLang == ActiveLang.KO || activeLang == ActiveLang.BOTH) {
                             Text(
                                 text = String.format(Locale.US, "KO %.1fh/300", languageHours.koHours),
@@ -174,28 +171,30 @@ fun TopStatusStrip(
             enter = expandVertically(KenjiMotion.expressiveSpring) + fadeIn(),
             exit = shrinkVertically(KenjiMotion.expressiveSpring) + fadeOut(),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(KenjiColors.Danger.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
-                    .border(1.dp, KenjiColors.Danger.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            LiquidCard(
+                cornerRadius = 16.dp,
+                isAlert = true,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(
-                    imageVector = Lucide.TriangleAlert,
-                    contentDescription = null,
-                    tint = KenjiColors.Danger,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = "Anki ${summary.ankiTotalMin}m (>22m) — Set New Cards to 0 until <15m/day",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = KenjiColors.Danger,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Lucide.TriangleAlert,
+                        contentDescription = null,
+                        tint = KenjiColors.Danger,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Anki ${summary.ankiTotalMin}m (>22m) — Set New Cards to 0 until <15m/day",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = KenjiColors.Danger,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                }
             }
         }
     }

@@ -110,8 +110,13 @@ function createMockD1(): D1Database {
     resolve(process.cwd(), 'migrations/0002_errors.sql'),
     'utf-8'
   );
+  const migration3Sql = readFileSync(
+    resolve(process.cwd(), 'migrations/0003_anki_fields.sql'),
+    'utf-8'
+  );
   db.exec(migration1Sql);
   db.exec(migration2Sql);
+  db.exec(migration3Sql);
 
   const mock = {
     prepare(query: string): D1PreparedStatement {
@@ -880,5 +885,118 @@ describe('K.E.N.J.I. Worker API', () => {
         fix_note: 'Write u, dv, du, v table before substituting',
       },
     ]);
+  });
+
+  it('round-trips deck, reviewed, correct, and logged_at on log_items through push, pull, and export.jsonl', async () => {
+    const pushRes = await app.request(
+      '/v1/sync/push',
+      {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          mutations: [
+            {
+              mutation_id: 'mut-anki-1',
+              date: '2026-12-27',
+              version: 1,
+              day_type: 'weekday',
+              schedule_tier: 'tier_2_open',
+              day_mode: 'normal',
+              active_lang: 'ko',
+              energy: 4,
+              note: 'Anki deck metrics',
+              items: [
+                {
+                  item_key: 'lang_morning_anki',
+                  pillar: 'lang',
+                  status: 'done',
+                  target_min: 12,
+                  actual_min: 14,
+                  lang: 'ko',
+                  new_cards: 10,
+                  deck: 'Korean::Core2k',
+                  reviewed: 42,
+                  correct: 38,
+                  logged_at: '2026-12-27T07:30:00Z',
+                },
+                {
+                  item_key: 'cbse_study',
+                  pillar: 'cbse',
+                  status: 'done',
+                  target_min: 80,
+                  actual_min: 80,
+                  subject: 'math',
+                  problems: 12,
+                },
+              ],
+              extras: [],
+            },
+          ],
+        }),
+      },
+      env
+    );
+    expect(pushRes.status).toBe(200);
+
+    const pullRes = await app.request(
+      '/v1/sync/pull?cursor=0',
+      { method: 'GET', headers: { Authorization: `Bearer ${API_KEY}` } },
+      env
+    );
+    expect(pullRes.status).toBe(200);
+    const pullJson = (await pullRes.json()) as {
+      logs: Array<{
+        items: Array<{
+          item_key: string;
+          deck: string | null;
+          reviewed: number | null;
+          correct: number | null;
+          logged_at: string | null;
+        }>;
+      }>;
+    };
+    expect(pullJson.logs).toHaveLength(1);
+    const pullAnki = pullJson.logs[0].items.find((i) => i.item_key === 'lang_morning_anki');
+    const pullCbse = pullJson.logs[0].items.find((i) => i.item_key === 'cbse_study');
+    expect(pullAnki).toMatchObject({
+      item_key: 'lang_morning_anki',
+      deck: 'Korean::Core2k',
+      reviewed: 42,
+      correct: 38,
+      logged_at: '2026-12-27T07:30:00Z',
+    });
+    expect(pullCbse).toMatchObject({
+      item_key: 'cbse_study',
+      deck: null,
+      reviewed: null,
+      correct: null,
+      logged_at: null,
+    });
+
+    const exportRes = await app.request(
+      '/v1/export.jsonl',
+      { method: 'GET', headers: { Authorization: `Bearer ${API_KEY}` } },
+      env
+    );
+    expect(exportRes.status).toBe(200);
+    const lines = (await exportRes.text()).trim().split('\n');
+    expect(lines).toHaveLength(1);
+    const exported = JSON.parse(lines[0]) as {
+      items: Array<Record<string, unknown>>;
+    };
+    const exportAnki = exported.items.find((i) => i.item_key === 'lang_morning_anki');
+    const exportCbse = exported.items.find((i) => i.item_key === 'cbse_study');
+    expect(exportAnki).toMatchObject({
+      item_key: 'lang_morning_anki',
+      deck: 'Korean::Core2k',
+      reviewed: 42,
+      correct: 38,
+      logged_at: '2026-12-27T07:30:00Z',
+    });
+    expect(exportCbse).toBeDefined();
+    expect(exportCbse).not.toHaveProperty('deck');
+    expect(exportCbse).not.toHaveProperty('reviewed');
+    expect(exportCbse).not.toHaveProperty('correct');
+    expect(exportCbse).not.toHaveProperty('logged_at');
   });
 });

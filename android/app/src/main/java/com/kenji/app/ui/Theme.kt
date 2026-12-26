@@ -10,18 +10,32 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 
 object KenjiColors {
     val Canvas = Color(0xFF21201C)
     val Surface = Color(0xFF232323)
+    val SurfaceTop = Color(0xFF292825)
+    val SurfaceBottom = Color(0xFF22211E)
     val Pressed = Color(0xFF2B2A27)
+    val PressedTop = Color(0xFF31302C)
+    val PressedBottom = Color(0xFF282723)
+    val SpecularTop = Color(0xFF3C3A36)
+    val SideEdge = Color(0xFF2D2C28)
+    val ShadowBottom = Color(0xFF181714)
     val Border = Color(0xFF343330)
     val Primary = Color(0xFFF2F0EB)
+    val PrimaryTop = Color(0xFFF6F4EF)
+    val PrimaryBottom = Color(0xFFE5E2DC)
     val Secondary = Color(0xFFA8A6A1)
     val Muted = Color(0xFF6E6C68)
     val Danger = Color(0xFFC96A5B)
+    val DangerSurfaceTop = Color(0xFF322320)
+    val DangerSurfaceBottom = Color(0xFF261B19)
+    val DangerBorder = Color(0xFF7D453D)
+    val Ripple = Color(0x28F2F0EB)
 }
 
 object KenjiMotion {
@@ -32,6 +46,14 @@ object KenjiMotion {
     val crispSpring = spring<Float>(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessMedium,
+    )
+    val liquidSpring = spring<Float>(
+        dampingRatio = 0.62f,
+        stiffness = 420f,
+    )
+    val navPillSpring = spring<Dp>(
+        dampingRatio = 0.65f,
+        stiffness = 420f,
     )
 }
 

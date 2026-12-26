@@ -5,28 +5,19 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.CircleArrowUp
@@ -41,8 +32,6 @@ fun UpdateBanner(
     onUpdateClick: (AvailableUpdate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = LocalHapticFeedback.current
-
     AnimatedVisibility(
         visible = update != null,
         enter = expandVertically(KenjiMotion.expressiveSpring) + fadeIn(),
@@ -50,17 +39,12 @@ fun UpdateBanner(
         modifier = modifier,
     ) {
         if (update != null) {
-            Surface(
-                color = KenjiColors.Pressed,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, KenjiColors.Border),
+            LiquidCard(
+                cornerRadius = 16.dp,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -69,6 +53,7 @@ fun UpdateBanner(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
                         ) {
                             Icon(
                                 imageVector = Lucide.CircleArrowUp,
@@ -84,19 +69,13 @@ fun UpdateBanner(
                                 ),
                             )
                         }
-                        Button(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onUpdateClick(update)
-                            },
+                        LiquidButton(
+                            onClick = { onUpdateClick(update) },
                             enabled = !isDownloading,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = KenjiColors.Primary,
-                                contentColor = KenjiColors.Canvas,
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            style = LiquidButtonStyle.PRIMARY,
+                            cornerRadius = 12.dp,
+                            minHeight = 40.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         ) {
                             Text(if (isDownloading) "Downloading..." else "Update")
                         }
@@ -107,7 +86,7 @@ fun UpdateBanner(
                             progress = { progress },
                             modifier = Modifier.fillMaxWidth(),
                             color = KenjiColors.Primary,
-                            trackColor = KenjiColors.Border,
+                            trackColor = KenjiColors.PressedBottom,
                         )
                     }
                 }

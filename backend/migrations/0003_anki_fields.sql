@@ -1,0 +1,4 @@
+ALTER TABLE log_items ADD COLUMN deck TEXT;
+ALTER TABLE log_items ADD COLUMN reviewed INTEGER;
+ALTER TABLE log_items ADD COLUMN correct INTEGER;
+ALTER TABLE log_items ADD COLUMN logged_at TEXT;

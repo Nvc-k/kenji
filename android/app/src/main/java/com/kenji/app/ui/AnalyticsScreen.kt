@@ -1,7 +1,9 @@
 package com.kenji.app.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,12 +18,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kenji.app.domain.AnalyticsSnapshot
@@ -94,16 +96,12 @@ fun AnalyticsScreen(
 
         // 7-Day & 30-Day Pillar Totals
         item(key = "pillar_totals") {
-            Surface(
-                color = KenjiColors.Surface,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, KenjiColors.Border),
+            LiquidCard(
+                cornerRadius = 20.dp,
+                contentPadding = PaddingValues(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Pillar Totals",
                         style = MaterialTheme.typography.titleMedium.copy(color = KenjiColors.Primary),
@@ -126,16 +124,12 @@ fun AnalyticsScreen(
 
         // CBSE Problems Solved + Subject Split
         item(key = "cbse_problems") {
-            Surface(
-                color = KenjiColors.Surface,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, KenjiColors.Border),
+            LiquidCard(
+                cornerRadius = 20.dp,
+                contentPadding = PaddingValues(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -162,13 +156,15 @@ fun AnalyticsScreen(
                         CbseSubject.entries.forEach { subj ->
                             val count = analytics.cbseProblemsBySubject[subj] ?: 0
                             val isPriority = subj == CbseSubject.MATH || subj == CbseSubject.CHEM
-                            Surface(
-                                color = KenjiColors.Pressed,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    color = if (isPriority) KenjiColors.Primary.copy(alpha = 0.55f) else KenjiColors.Border,
-                                ),
+                            Box(
+                                modifier = Modifier
+                                    .background(KenjiColors.PressedTop, RoundedCornerShape(10.dp))
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isPriority) KenjiColors.Secondary else KenjiColors.Border,
+                                        shape = RoundedCornerShape(10.dp),
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                             ) {
                                 Text(
                                     text = "${subj.name}: $count",
@@ -177,7 +173,6 @@ fun AnalyticsScreen(
                                         color = if (isPriority) KenjiColors.Primary else KenjiColors.Secondary,
                                         fontWeight = if (isPriority) FontWeight.SemiBold else FontWeight.Normal,
                                     ),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 )
                             }
                         }
@@ -188,16 +183,12 @@ fun AnalyticsScreen(
 
         // Top Skip Reasons
         item(key = "skip_reasons") {
-            Surface(
-                color = KenjiColors.Surface,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, KenjiColors.Border),
+            LiquidCard(
+                cornerRadius = 20.dp,
+                contentPadding = PaddingValues(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Top Skip Reasons",
                         style = MaterialTheme.typography.titleMedium.copy(color = KenjiColors.Primary),
@@ -242,19 +233,18 @@ private fun MetricTile(
     modifier: Modifier = Modifier,
     isAlert: Boolean = false,
 ) {
-    Surface(
-        color = KenjiColors.Surface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, if (isAlert) KenjiColors.Danger else KenjiColors.Border),
+    LiquidCard(
+        cornerRadius = 20.dp,
+        isAlert = isAlert,
+        contentPadding = PaddingValues(14.dp),
         modifier = modifier,
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Secondary),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = value,
@@ -267,6 +257,8 @@ private fun MetricTile(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall.copy(color = KenjiColors.Muted),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -283,16 +275,12 @@ private fun MilestoneCard(
     currentHours: Double,
     milestones: List<MilestoneTarget>,
 ) {
-    Surface(
-        color = KenjiColors.Surface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, KenjiColors.Border),
+    LiquidCard(
+        cornerRadius = 20.dp,
+        contentPadding = PaddingValues(14.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -328,7 +316,7 @@ private fun MilestoneCard(
                         progress = { progress },
                         modifier = Modifier.fillMaxWidth(),
                         color = KenjiColors.Primary,
-                        trackColor = KenjiColors.Pressed,
+                        trackColor = KenjiColors.PressedBottom,
                     )
                 }
             }

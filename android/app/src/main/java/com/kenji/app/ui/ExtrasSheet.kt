@@ -1,25 +1,21 @@
 package com.kenji.app.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,7 +23,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,13 +38,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Trash2
 import com.kenji.app.domain.ActiveLang
 import com.kenji.app.domain.ExtraEntry
 import com.kenji.app.domain.LangCode
 import com.kenji.app.domain.Pillar
+import kotlinx.coroutines.delay
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -85,12 +80,19 @@ fun ExtrasSheet(
         flushNote()
     }
 
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = KenjiColors.Primary,
+        unfocusedBorderColor = KenjiColors.Border,
+        focusedTextColor = KenjiColors.Primary,
+        unfocusedTextColor = KenjiColors.Primary,
+    )
+
     ModalBottomSheet(
         onDismissRequest = {
             flushNote()
             onDismiss()
         },
-        containerColor = KenjiColors.Surface,
+        containerColor = KenjiColors.SurfaceBottom,
         contentColor = KenjiColors.Primary,
     ) {
         Column(
@@ -107,7 +109,6 @@ fun ExtrasSheet(
                 style = MaterialTheme.typography.titleLarge.copy(color = KenjiColors.Primary),
             )
 
-            // 1-line note
             OutlinedTextField(
                 value = noteDraft,
                 onValueChange = { noteDraft = it },
@@ -120,12 +121,7 @@ fun ExtrasSheet(
                         flushNote()
                     },
                 ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = KenjiColors.Primary,
-                    unfocusedBorderColor = KenjiColors.Border,
-                    focusedTextColor = KenjiColors.Primary,
-                    unfocusedTextColor = KenjiColors.Primary,
-                ),
+                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -139,28 +135,13 @@ fun ExtrasSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Pillar.entries.forEach { pillar ->
-                    val selected = selectedPillar == pillar
-                    Surface(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            selectedPillar = pillar
-                        },
-                        color = if (selected) KenjiColors.Primary else KenjiColors.Pressed,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, KenjiColors.Border),
-                        modifier = Modifier.heightIn(min = 48.dp),
+                    LiquidChip(
+                        selected = selectedPillar == pillar,
+                        minHeight = 42.dp,
+                        cornerRadius = 10.dp,
+                        onClick = { selectedPillar = pillar },
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = pillar.name.lowercase(),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = if (selected) KenjiColors.Canvas else KenjiColors.Secondary,
-                                ),
-                            )
-                        }
+                        Text(pillar.name.lowercase())
                     }
                 }
             }
@@ -168,28 +149,13 @@ fun ExtrasSheet(
             if (selectedPillar == Pillar.LANG) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LangCode.entries.forEach { code ->
-                        val selected = selectedLang == code
-                        Surface(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                selectedLang = code
-                            },
-                            color = if (selected) KenjiColors.Primary else KenjiColors.Pressed,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, KenjiColors.Border),
-                            modifier = Modifier.heightIn(min = 48.dp),
+                        LiquidChip(
+                            selected = selectedLang == code,
+                            minHeight = 42.dp,
+                            cornerRadius = 10.dp,
+                            onClick = { selectedLang = code },
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = code.name,
-                                    style = TabularMono.copy(
-                                        color = if (selected) KenjiColors.Canvas else KenjiColors.Secondary,
-                                    ),
-                                )
-                            }
+                            Text(code.name)
                         }
                     }
                 }
@@ -204,12 +170,7 @@ fun ExtrasSheet(
                     onValueChange = { label = it },
                     placeholder = { Text("What did you do?", color = KenjiColors.Muted) },
                     singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = KenjiColors.Primary,
-                        unfocusedBorderColor = KenjiColors.Border,
-                        focusedTextColor = KenjiColors.Primary,
-                        unfocusedTextColor = KenjiColors.Primary,
-                    ),
+                    colors = fieldColors,
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
@@ -218,21 +179,15 @@ fun ExtrasSheet(
                     placeholder = { Text("Min", color = KenjiColors.Muted) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = KenjiColors.Primary,
-                        unfocusedBorderColor = KenjiColors.Border,
-                        focusedTextColor = KenjiColors.Primary,
-                        unfocusedTextColor = KenjiColors.Primary,
-                    ),
+                    colors = fieldColors,
                     modifier = Modifier.weight(0.38f),
                 )
             }
 
-            Button(
+            LiquidButton(
                 onClick = {
                     val mins = minText.toIntOrNull() ?: 0
                     if (label.isNotBlank() && mins > 0) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onAddExtra(
                             ExtraEntry(
                                 id = UUID.randomUUID().toString(),
@@ -245,14 +200,9 @@ fun ExtrasSheet(
                         label = ""
                     }
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = KenjiColors.Primary,
-                    contentColor = KenjiColors.Canvas,
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
+                enabled = label.isNotBlank() && (minText.toIntOrNull() ?: 0) > 0,
+                style = LiquidButtonStyle.PRIMARY,
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Add Extra")
             }
@@ -261,15 +211,13 @@ fun ExtrasSheet(
             if (activeExtras.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 activeExtras.forEach { extra ->
-                    Surface(
-                        color = KenjiColors.Pressed,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, KenjiColors.Border),
+                    LiquidCard(
+                        cornerRadius = 14.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

@@ -11,6 +11,7 @@ import com.kenji.app.domain.ActiveLang
 import com.kenji.app.domain.AnalyticsSnapshot
 import com.kenji.app.domain.CbseSubject
 import com.kenji.app.domain.DailyLog
+import com.kenji.app.domain.DailySummary
 import com.kenji.app.domain.DayMode
 import com.kenji.app.domain.DayType
 import com.kenji.app.domain.ErrorEntry
@@ -25,9 +26,21 @@ import com.kenji.app.domain.SkipReasonCount
 import com.kenji.app.domain.StudyPhase
 
 private val sampleItems = listOf(
-    LogItem("lang_morning_anki", Pillar.LANG, ItemStatus.DONE, 12, 12, lang = LangCode.KO, newCards = 15),
-    LogItem("lang_deadtime_audio", Pillar.LANG, ItemStatus.DONE, 55, 55, lang = LangCode.KO),
-    LogItem("cbse_study", Pillar.CBSE, ItemStatus.PARTIAL, 80, 45, subject = CbseSubject.MATH, problems = 14),
+    LogItem(
+        itemKey = "lang_morning_anki",
+        pillar = Pillar.LANG,
+        status = ItemStatus.DONE,
+        targetMin = 12,
+        actualMin = 12,
+        lang = LangCode.KO,
+        newCards = 15,
+        deck = "Korean::어휘::500 Words",
+        reviewed = 45,
+        correct = 42,
+        loggedAt = "07:14",
+    ),
+    LogItem("lang_deadtime_audio", Pillar.LANG, ItemStatus.DONE, 55, 55, lang = LangCode.KO, loggedAt = "12:40"),
+    LogItem("cbse_study", Pillar.CBSE, ItemStatus.PARTIAL, 80, 45, subject = CbseSubject.MATH, problems = 14, loggedAt = "08:30"),
     LogItem("tech_block", Pillar.TECH, ItemStatus.PENDING, 60, 0, project = "kenji-v1", gitCommit = true),
 )
 
@@ -53,6 +66,44 @@ private val sampleLogs = listOf(
         items = sampleItems.map { it.copy(status = ItemStatus.DONE) },
     ),
 )
+
+@Preview(name = "00 Logger Tab", showBackground = true, backgroundColor = 0xFF21201C, widthDp = 360, heightDp = 800)
+@Composable
+private fun PreviewLogger() {
+    KenjiTheme {
+        Box(modifier = Modifier.fillMaxSize().background(KenjiColors.Canvas)) {
+            TodayScreenContent(
+                state = TodayUiState(
+                    selectedDateKey = "2026-12-26",
+                    todayDateKey = "2026-12-26",
+                    todayLog = sampleLogs.first(),
+                    allLogs = sampleLogs,
+                    summary = DailySummary(
+                        langTotalMin = 67,
+                        ankiTotalMin = 12,
+                        ankiOver22m = false,
+                        cbseTotalMin = 45,
+                        cbseTotalProblems = 14,
+                        techTotalMin = 0,
+                    ),
+                    streak = 12,
+                    languageHours = LanguageHours(koHours = 42.5, jaHours = 0.0),
+                ),
+                onInstallUpdate = {},
+                onSyncNow = {},
+                onExportClick = {},
+                onStepDate = {},
+                onJumpToday = {},
+                onDayModeChange = {},
+                onEnergyChange = {},
+                onUpdateItem = {},
+                onAddExtra = {},
+                onDeleteExtra = {},
+                onSaveNote = {},
+            )
+        }
+    }
+}
 
 @Preview(name = "01 Opening Splash", showBackground = true, backgroundColor = 0xFF21201C, widthDp = 360, heightDp = 800)
 @Composable

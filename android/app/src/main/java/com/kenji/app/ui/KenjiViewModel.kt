@@ -41,8 +41,8 @@ import java.time.LocalDate
 enum class KenjiTab(val label: String) {
     LOGGER("Logger"),
     HISTORY("History"),
-    ANALYTICS("Analytics"),
     ERRORS("Errors"),
+    ANALYTICS("Analytics"),
     SETTINGS("Settings"),
 }
 
@@ -319,8 +319,13 @@ class KenjiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateItem(updatedItem: LogItem) {
         mutateSelectedLog { current ->
-            val updatedItems = current.items.map { item ->
-                if (item.itemKey == updatedItem.itemKey) updatedItem else item
+            val exists = current.items.any { it.itemKey == updatedItem.itemKey }
+            val updatedItems = if (exists) {
+                current.items.map { item ->
+                    if (item.itemKey == updatedItem.itemKey) updatedItem else item
+                }
+            } else {
+                current.items + updatedItem
             }
             current.copy(items = updatedItems)
         }

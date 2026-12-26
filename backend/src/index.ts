@@ -18,6 +18,10 @@ export interface SyncLogItemInput {
   problems?: number | null;
   project?: string | null;
   git_commit?: boolean | number | null;
+  deck?: string | null;
+  reviewed?: number | null;
+  correct?: number | null;
+  logged_at?: string | null;
 }
 
 export interface SyncExtraInput {
@@ -84,6 +88,10 @@ interface LogItemRow {
   problems: number | null;
   project: string | null;
   git_commit: number | null;
+  deck: string | null;
+  reviewed: number | null;
+  correct: number | null;
+  logged_at: string | null;
 }
 
 interface ExtraRow {
@@ -162,7 +170,7 @@ function validateReadOnlySql(rawSql: string): { ok: true; sql: string } | { ok: 
   return { ok: true, sql: trimmed };
 }
 
-function formatLogItem(row: LogItemRow) {
+function formatLogItemForPull(row: LogItemRow) {
   return {
     item_key: row.item_key,
     pillar: row.pillar,
@@ -176,6 +184,31 @@ function formatLogItem(row: LogItemRow) {
     problems: row.problems,
     project: row.project,
     git_commit: row.git_commit == null ? null : Boolean(row.git_commit),
+    deck: row.deck,
+    reviewed: row.reviewed,
+    correct: row.correct,
+    logged_at: row.logged_at,
+  };
+}
+
+function formatLogItemForExport(row: LogItemRow) {
+  return {
+    item_key: row.item_key,
+    pillar: row.pillar,
+    status: row.status,
+    target_min: row.target_min,
+    actual_min: row.actual_min,
+    skip_reason: row.skip_reason,
+    lang: row.lang,
+    new_cards: row.new_cards,
+    subject: row.subject,
+    problems: row.problems,
+    project: row.project,
+    git_commit: row.git_commit == null ? null : Boolean(row.git_commit),
+    ...(row.deck != null ? { deck: row.deck } : {}),
+    ...(row.reviewed != null ? { reviewed: row.reviewed } : {}),
+    ...(row.correct != null ? { correct: row.correct } : {}),
+    ...(row.logged_at != null ? { logged_at: row.logged_at } : {}),
   };
 }
 
@@ -374,9 +407,10 @@ app.post('/v1/sync/push', async (c) => {
         c.env.DB.prepare(
           `INSERT INTO log_items (
             id, date, item_key, pillar, status, target_min, actual_min,
-            skip_reason, lang, new_cards, subject, problems, project, git_commit
+            skip_reason, lang, new_cards, subject, problems, project, git_commit,
+            deck, reviewed, correct, logged_at
           )
-          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
           WHERE NOT EXISTS (SELECT 1 FROM sync_mutations WHERE mutation_id = ?)
             AND COALESCE((SELECT version FROM daily_logs WHERE date = ?), -1) = ?
           ON CONFLICT(date, item_key) DO UPDATE SET
@@ -390,7 +424,11 @@ app.post('/v1/sync/push', async (c) => {
             subject = excluded.subject,
             problems = excluded.problems,
             project = excluded.project,
-            git_commit = excluded.git_commit`
+            git_commit = excluded.git_commit,
+            deck = excluded.deck,
+            reviewed = excluded.reviewed,
+            correct = excluded.correct,
+            logged_at = excluded.logged_at`
         ).bind(
           itemId,
           m.date,
@@ -406,6 +444,10 @@ app.post('/v1/sync/push', async (c) => {
           item.problems ?? null,
           item.project ?? null,
           gitCommitVal,
+          item.deck ?? null,
+          item.reviewed ?? null,
+          item.correct ?? null,
+          item.logged_at ?? null,
           m.mutation_id,
           m.date,
           m.version
@@ -573,10 +615,10 @@ app.get('/v1/sync/pull', async (c) => {
     .bind(cursor)
     .all<ExtraRow>();
 
-  const itemsByDate = new Map<string, ReturnType<typeof formatLogItem>[]>();
+  const itemsByDate = new Map<string, ReturnType<typeof formatLogItemForPull>[]>();
   for (const row of itemsRes.results ?? []) {
     const list = itemsByDate.get(row.date) ?? [];
-    list.push(formatLogItem(row));
+    list.push(formatLogItemForPull(row));
     itemsByDate.set(row.date, list);
   }
 
@@ -623,10 +665,10 @@ app.get('/v1/export.jsonl', async (c) => {
     summaryByDate.set(row.date, row);
   }
 
-  const itemsByDate = new Map<string, ReturnType<typeof formatLogItem>[]>();
+  const itemsByDate = new Map<string, ReturnType<typeof formatLogItemForExport>[]>();
   for (const row of itemsRes.results ?? []) {
     const list = itemsByDate.get(row.date) ?? [];
-    list.push(formatLogItem(row));
+    list.push(formatLogItemForExport(row));
     itemsByDate.set(row.date, list);
   }
 

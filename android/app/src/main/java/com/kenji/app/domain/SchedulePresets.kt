@@ -9,9 +9,37 @@ import java.time.format.DateTimeFormatter
 object SchedulePresets {
     private val IST_ZONE: ZoneId = ZoneId.of("Asia/Kolkata")
     private val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
+    private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+    val KO_ANKI_DECKS: List<String> = listOf(
+        "Korean::어휘::500 Words",
+        "Korean Extra",
+        "Korean Mine",
+    )
+
+    val JA_ANKI_DECKS: List<String> = listOf(
+        "Japanese",
+        "Japanese Extra",
+        "Japanese Mine",
+    )
 
     fun getIstDateKey(instant: Instant = Instant.now()): String {
         return instant.atZone(IST_ZONE).toLocalDate().format(DATE_FORMAT)
+    }
+
+    fun getIstTimeNow(instant: Instant = Instant.now()): String {
+        return instant.atZone(IST_ZONE).toLocalTime().format(TIME_FORMAT)
+    }
+
+    fun ankiDecksFor(activeLang: ActiveLang): List<String> = when (activeLang) {
+        ActiveLang.KO -> KO_ANKI_DECKS
+        ActiveLang.JA -> JA_ANKI_DECKS
+        ActiveLang.BOTH -> KO_ANKI_DECKS + JA_ANKI_DECKS
+    }
+
+    fun defaultAnkiDeck(activeLang: ActiveLang): String = when (activeLang) {
+        ActiveLang.JA -> "Japanese"
+        ActiveLang.KO, ActiveLang.BOTH -> "Korean::어휘::500 Words"
     }
 
     fun getDayType(dateKey: String): DayType {
@@ -117,14 +145,26 @@ object SchedulePresets {
 
     fun labelForItemKey(itemKey: String): String = when (itemKey) {
         "lang_morning_anki" -> "Morning Anki"
-        "lang_deadtime_audio" -> "Deadtime Audio"
-        "lang_midday_read" -> "Midday Read"
-        "lang_evening_block" -> "Evening Block"
-        "lang_presleep_anki" -> "Pre-sleep Anki"
+        "lang_deadtime_audio" -> "Commute / Audio Replay"
+        "lang_midday_read" -> "Reading / Hangul"
+        "lang_evening_block" -> "Korean CI Video / Shadowing"
+        "lang_presleep_anki" -> "Pre-Sleep Anki"
         "lang_weekend_block" -> "Weekend Block"
-        "cbse_study" -> "CBSE 12th Study"
+        "cbse_study" -> "CBSE Study"
         "tech_block" -> "Tech / Portfolio"
         else -> itemKey
+    }
+
+    fun timeSlotForItemKey(itemKey: String): String = when (itemKey) {
+        "lang_morning_anki" -> "06:30"
+        "cbse_study" -> "07:00"
+        "tech_block" -> "08:30"
+        "lang_deadtime_audio" -> "12:30"
+        "lang_midday_read" -> "14:00"
+        "lang_evening_block" -> "19:30"
+        "lang_weekend_block" -> "16:00"
+        "lang_presleep_anki" -> "22:00"
+        else -> ""
     }
 
     fun isAnkiItem(itemKey: String): Boolean =

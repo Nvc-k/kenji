@@ -122,13 +122,30 @@ class RollupEngineTest {
             activeLang = ActiveLang.KO,
             energy = 4,
             note = "Clean day",
-            items = listOf(LogItem("lang_morning_anki", Pillar.LANG, ItemStatus.DONE, 12, actualMin = 12, lang = LangCode.KO)),
+            items = listOf(
+                LogItem(
+                    itemKey = "lang_morning_anki",
+                    pillar = Pillar.LANG,
+                    status = ItemStatus.DONE,
+                    targetMin = 12,
+                    actualMin = 12,
+                    lang = LangCode.KO,
+                    newCards = 15,
+                    deck = "Korean::어휘::500 Words",
+                    reviewed = 45,
+                    correct = 42,
+                    loggedAt = "07:14",
+                ),
+            ),
         )
         val line = RollupEngine.toJsonlLine(log)
         assertFalse(line.contains("\n"))
         assertTrue(line.contains("\"date\":\"2026-12-26\""))
         assertTrue(line.contains("\"anki_over_22m\":false"))
         assertTrue(line.contains("\"note\":\"Clean day\""))
+        assertTrue(line.contains("\"logged_at\":\"07:14\""))
+        assertTrue(line.contains("\"reviewed\":45"))
+        assertTrue(line.contains("\"correct\":42"))
     }
 
     @Test

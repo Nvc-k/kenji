@@ -1,7 +1,9 @@
 package com.kenji.app.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,22 +13,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Lucide
@@ -102,31 +100,19 @@ fun ErrorLoggerScreen(
                 ErrorSubTab.entries.forEach { tab ->
                     val selected = subTab == tab
                     val count = if (tab == ErrorSubTab.MISTAKES) studyMistakes.size else appErrors.size
-                    Surface(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            subTab = tab
-                        },
-                        color = if (selected) KenjiColors.Primary else KenjiColors.Surface,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, if (selected) KenjiColors.Primary else KenjiColors.Border),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp),
+                    LiquidChip(
+                        selected = selected,
+                        minHeight = 48.dp,
+                        cornerRadius = 14.dp,
+                        onClick = { subTab = tab },
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                        ) {
-                            Text(
-                                text = "${tab.label} ($count)",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = if (selected) KenjiColors.Canvas else KenjiColors.Secondary,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                ),
-                            )
-                        }
+                        Text(
+                            text = "${tab.label} ($count)",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 12.sp,
+                        )
                     }
                 }
             }
@@ -134,16 +120,12 @@ fun ErrorLoggerScreen(
 
         if (subTab == ErrorSubTab.MISTAKES) {
             item(key = "add_mistake_form") {
-                Surface(
-                    color = KenjiColors.Surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, KenjiColors.Border),
+                LiquidCard(
+                    cornerRadius = 20.dp,
+                    contentPadding = PaddingValues(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Log Study Mistake",
                             style = MaterialTheme.typography.titleMedium.copy(color = KenjiColors.Primary),
@@ -154,29 +136,19 @@ fun ErrorLoggerScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             STUDY_CATEGORIES.forEach { cat ->
-                                val selected = selectedCategory == cat
-                                Surface(
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        selectedCategory = cat
-                                    },
-                                    color = if (selected) KenjiColors.Primary else KenjiColors.Pressed,
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, KenjiColors.Border),
-                                    modifier = Modifier.heightIn(min = 48.dp),
+                                LiquidChip(
+                                    selected = selectedCategory == cat,
+                                    minHeight = 40.dp,
+                                    cornerRadius = 10.dp,
+                                    onClick = { selectedCategory = cat },
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = cat,
-                                            style = TabularMono.copy(
-                                                fontSize = 12.sp,
-                                                color = if (selected) KenjiColors.Canvas else KenjiColors.Secondary,
-                                            ),
-                                        )
-                                    }
+                                    Text(
+                                        text = cat,
+                                        style = TabularMono.copy(
+                                            fontSize = 12.sp,
+                                            color = if (selectedCategory == cat) KenjiColors.Canvas else KenjiColors.Secondary,
+                                        ),
+                                    )
                                 }
                             }
                         }
@@ -206,10 +178,9 @@ fun ErrorLoggerScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        Button(
+                        LiquidButton(
                             onClick = {
                                 if (title.isNotBlank()) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onAddMistake(selectedCategory, title, detail, fixRule)
                                     title = ""
                                     detail = ""
@@ -217,14 +188,8 @@ fun ErrorLoggerScreen(
                                 }
                             },
                             enabled = title.isNotBlank(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = KenjiColors.Primary,
-                                contentColor = KenjiColors.Canvas,
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
+                            style = LiquidButtonStyle.PRIMARY,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("Save Mistake")
                         }
@@ -257,17 +222,10 @@ fun ErrorLoggerScreen(
         } else {
             if (appErrors.isNotEmpty()) {
                 item(key = "clear_app_logs") {
-                    OutlinedButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onClearAppErrors()
-                        },
-                        border = BorderStroke(1.dp, KenjiColors.Border),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = KenjiColors.Secondary),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
+                    LiquidButton(
+                        onClick = onClearAppErrors,
+                        style = LiquidButtonStyle.SECONDARY,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text("Clear App / Sync Logs")
                     }
@@ -276,16 +234,14 @@ fun ErrorLoggerScreen(
 
             if (appErrors.isEmpty()) {
                 item(key = "no_app_errors") {
-                    Surface(
-                        color = KenjiColors.Surface,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, KenjiColors.Border),
+                    LiquidCard(
+                        cornerRadius = 20.dp,
+                        contentPadding = PaddingValues(16.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             text = "No sync, HTTP, or update errors recorded.",
                             style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Muted),
-                            modifier = Modifier.padding(16.dp),
                         )
                     }
                 }
@@ -310,16 +266,12 @@ private fun MistakeCard(
     entry: ErrorEntry,
     onDelete: () -> Unit,
 ) {
-    Surface(
-        color = KenjiColors.Surface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, KenjiColors.Border),
+    LiquidCard(
+        cornerRadius = 20.dp,
+        contentPadding = PaddingValues(14.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -330,20 +282,22 @@ private fun MistakeCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Surface(
-                        color = KenjiColors.Pressed,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, KenjiColors.Border),
+                    Box(
+                        modifier = Modifier
+                            .background(KenjiColors.PressedTop, RoundedCornerShape(6.dp))
+                            .border(1.dp, KenjiColors.SpecularTop, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         Text(
                             text = entry.category,
                             style = TabularMono.copy(fontSize = 11.sp, color = KenjiColors.Primary),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
                     Text(
                         text = entry.title,
                         style = MaterialTheme.typography.titleMedium.copy(color = KenjiColors.Primary),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 IconButton(
@@ -381,19 +335,17 @@ private fun MistakeCard(
 
 @Composable
 private fun AppErrorCard(entry: ErrorEntry) {
-    Surface(
-        color = KenjiColors.Surface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, KenjiColors.Danger.copy(alpha = 0.45f)),
+    LiquidCard(
+        cornerRadius = 20.dp,
+        isAlert = true,
+        contentPadding = PaddingValues(14.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "${entry.category} · ${entry.title}",
@@ -401,6 +353,9 @@ private fun AppErrorCard(entry: ErrorEntry) {
                         color = KenjiColors.Danger,
                         fontWeight = FontWeight.SemiBold,
                     ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
                 Text(
                     text = IST_FORMATTER.format(Instant.ofEpochMilli(entry.createdAt)),
