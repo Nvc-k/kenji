@@ -56,7 +56,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,19 +64,22 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -92,13 +94,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -1032,10 +1039,13 @@ private fun TimeAwareHeroCard(
         ScheduleEarButtonShape(
             earWidth = 10.dp,
             earHeight = 10.dp,
-            topRightRadius = 26.dp,
+            topRightRadius = 28.dp,
             bottomLeftRadius = 13.dp,
             earTipRadius = 2.dp,
         )
+    }
+    val scheduleButtonBrush = remember {
+        Brush.verticalGradient(listOf(KenjiColors.SurfaceCardTop, KenjiColors.SurfaceCard))
     }
 
     val animatedPercent by animateIntAsState(
@@ -1391,15 +1401,14 @@ private fun TimeAwareHeroCard(
             }
         }
 
-        // Schedule ear-flared button sitting in the concave top-right cutout with uniform 7.dp spacing
+        // Schedule ear-flared button sitting in the concave top-right cutout, matching card surface & outer contour
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 2.dp, end = 2.dp)
-                .size(width = 129.dp, height = 47.dp)
+                .size(width = 131.dp, height = 49.dp)
                 .clip(scheduleButtonShape)
-                .background(KenjiColors.SurfaceElevated)
-                .border(1.dp, KenjiColors.HairlineTop, scheduleButtonShape)
+                .background(scheduleButtonBrush)
+                .border(0.75.dp, KenjiColors.HairlineTop, scheduleButtonShape)
                 .liquidPress(onClick = onOpenScheduleSheet)
                 .padding(start = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1421,6 +1430,294 @@ private fun TimeAwareHeroCard(
             )
         }
     }
+}
+
+@Composable
+private fun LanguageActivityGraphic(
+    activityKey: String,
+    isJp: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedContent(
+        targetState = activityKey,
+        transitionSpec = {
+            (fadeIn(tween(220)) + scaleIn(initialScale = 0.82f, animationSpec = KenjiMotion.SmoothSpring))
+                .togetherWith(
+                    fadeOut(tween(150)) + scaleOut(targetScale = 0.86f, animationSpec = tween(150)),
+                )
+        },
+        contentAlignment = Alignment.Center,
+        modifier = modifier,
+        label = "lang_activity_morph",
+    ) { key ->
+        when (key) {
+            "anki" -> StackedAnkiCardsGraphic(
+                glyph = if (isJp) "あ" else "한",
+                isCompleted = false,
+                modifier = Modifier.size(104.dp),
+            )
+            "immersion" -> ImmersionHeadphonesGraphic(modifier = Modifier.size(104.dp))
+            "reading" -> ReadingBookGraphic(modifier = Modifier.size(104.dp))
+            "output" -> OutputSpeechPenGraphic(modifier = Modifier.size(104.dp))
+            else -> CustomSparkGraphic(modifier = Modifier.size(104.dp))
+        }
+    }
+}
+
+@Composable
+private fun ImmersionHeadphonesGraphic(modifier: Modifier = Modifier) {
+    val bgColor = KenjiColors.SageSurface
+    val rimColor = KenjiColors.SageRim
+    val accent = KenjiColors.Sage
+    val waveColor = KenjiColors.Primary
+    val leafShape = remember {
+        RoundedCornerShape(topStart = 16.dp, topEnd = 32.dp, bottomEnd = 16.dp, bottomStart = 24.dp)
+    }
+    Box(
+        modifier = modifier
+            .clip(leafShape)
+            .background(bgColor)
+            .border(1.dp, rimColor, leafShape)
+            .drawWithCache {
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.5f
+                val arcRadius = size.minDimension * 0.27f
+                val bandStroke = Stroke(
+                    width = 4.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                )
+                val arcTopLeft = Offset(cx - arcRadius, cy - arcRadius * 0.95f)
+                val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
+                val cupWidth = 9.dp.toPx()
+                val cupHeight = 20.dp.toPx()
+                val cupRadius = CornerRadius(4.5.dp.toPx(), 4.5.dp.toPx())
+                val leftCupTopLeft = Offset(cx - arcRadius - cupWidth * 0.55f, cy - cupHeight * 0.1f)
+                val rightCupTopLeft = Offset(cx + arcRadius - cupWidth * 0.45f, cy - cupHeight * 0.1f)
+                val barW = 3.dp.toPx()
+                val barRadius = CornerRadius(barW * 0.5f, barW * 0.5f)
+                val barGap = 5.5.dp.toPx()
+                onDrawBehind {
+                    drawArc(
+                        color = accent,
+                        startAngle = 190f,
+                        sweepAngle = 160f,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = bandStroke,
+                    )
+                    drawRoundRect(
+                        color = accent,
+                        topLeft = leftCupTopLeft,
+                        size = Size(cupWidth, cupHeight),
+                        cornerRadius = cupRadius,
+                    )
+                    drawRoundRect(
+                        color = accent,
+                        topLeft = rightCupTopLeft,
+                        size = Size(cupWidth, cupHeight),
+                        cornerRadius = cupRadius,
+                    )
+                    val heights = floatArrayOf(10.dp.toPx(), 18.dp.toPx(), 12.dp.toPx())
+                    for (i in -1..1) {
+                        val h = heights[i + 1]
+                        drawRoundRect(
+                            color = waveColor.copy(alpha = if (i == 0) 0.92f else 0.6f),
+                            topLeft = Offset(cx + i * barGap - barW * 0.5f, cy + 4.dp.toPx() - h * 0.5f),
+                            size = Size(barW, h),
+                            cornerRadius = barRadius,
+                        )
+                    }
+                }
+            },
+    )
+}
+
+@Composable
+private fun ReadingBookGraphic(modifier: Modifier = Modifier) {
+    val bgColor = KenjiColors.SurfaceElevated
+    val rimColor = KenjiColors.HairlineTop
+    val pageColor = KenjiColors.Primary
+    val accent = KenjiColors.Sage
+    val leafShape = remember {
+        RoundedCornerShape(topStart = 16.dp, topEnd = 32.dp, bottomEnd = 16.dp, bottomStart = 24.dp)
+    }
+    Box(
+        modifier = modifier
+            .clip(leafShape)
+            .background(bgColor)
+            .border(1.dp, rimColor, leafShape)
+            .drawWithCache {
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.52f
+                val halfW = size.minDimension * 0.28f
+                val pageH = size.minDimension * 0.34f
+                val pageStroke = Stroke(
+                    width = 2.6.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                )
+                val lineStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                val bookPath = Path().apply {
+                    moveTo(cx, cy - pageH * 0.42f)
+                    quadraticTo(cx - halfW * 0.5f, cy - pageH * 0.62f, cx - halfW, cy - pageH * 0.45f)
+                    lineTo(cx - halfW, cy + pageH * 0.5f)
+                    quadraticTo(cx - halfW * 0.5f, cy + pageH * 0.36f, cx, cy + pageH * 0.55f)
+                    quadraticTo(cx + halfW * 0.5f, cy + pageH * 0.36f, cx + halfW, cy + pageH * 0.5f)
+                    lineTo(cx + halfW, cy - pageH * 0.45f)
+                    quadraticTo(cx + halfW * 0.5f, cy - pageH * 0.62f, cx, cy - pageH * 0.42f)
+                }
+                val ribbonPath = Path().apply {
+                    val rx = cx + halfW * 0.42f
+                    val ry = cy - pageH * 0.48f
+                    moveTo(rx - 4.dp.toPx(), ry)
+                    lineTo(rx + 4.dp.toPx(), ry)
+                    lineTo(rx + 4.dp.toPx(), ry + 15.dp.toPx())
+                    lineTo(rx, ry + 11.dp.toPx())
+                    lineTo(rx - 4.dp.toPx(), ry + 15.dp.toPx())
+                    close()
+                }
+                onDrawBehind {
+                    drawPath(path = bookPath, color = pageColor.copy(alpha = 0.9f), style = pageStroke)
+                    drawLine(
+                        color = pageColor.copy(alpha = 0.5f),
+                        start = Offset(cx, cy - pageH * 0.42f),
+                        end = Offset(cx, cy + pageH * 0.54f),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                    for (row in 0..2) {
+                        val y = cy - pageH * 0.16f + row * 7.dp.toPx()
+                        drawLine(
+                            color = accent.copy(alpha = 0.85f),
+                            start = Offset(cx - halfW * 0.75f, y),
+                            end = Offset(cx - halfW * 0.22f, y - 1.dp.toPx()),
+                            strokeWidth = lineStroke.width,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                    drawPath(path = ribbonPath, color = accent)
+                }
+            },
+    )
+}
+
+@Composable
+private fun OutputSpeechPenGraphic(modifier: Modifier = Modifier) {
+    val bgColor = KenjiColors.TerracottaSurface
+    val rimColor = KenjiColors.TerracottaRim
+    val bubbleColor = KenjiColors.Primary
+    val accent = KenjiColors.Terracotta
+    val leafShape = remember {
+        RoundedCornerShape(topStart = 16.dp, topEnd = 32.dp, bottomEnd = 16.dp, bottomStart = 24.dp)
+    }
+    Box(
+        modifier = modifier
+            .clip(leafShape)
+            .background(bgColor)
+            .border(1.dp, rimColor, leafShape)
+            .drawWithCache {
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.48f
+                val bw = size.minDimension * 0.52f
+                val bh = size.minDimension * 0.36f
+                val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val bubblePath = Path().apply {
+                    val left = cx - bw * 0.5f
+                    val top = cy - bh * 0.5f
+                    val right = cx + bw * 0.5f
+                    val bottom = cy + bh * 0.5f
+                    val r = 10.dp.toPx()
+                    moveTo(left + r, top)
+                    lineTo(right - r, top)
+                    quadraticTo(right, top, right, top + r)
+                    lineTo(right, bottom - r)
+                    quadraticTo(right, bottom, right - r, bottom)
+                    lineTo(left + 14.dp.toPx(), bottom)
+                    lineTo(left + 5.dp.toPx(), bottom + 8.dp.toPx())
+                    lineTo(left + 7.dp.toPx(), bottom)
+                    quadraticTo(left, bottom, left, bottom - r)
+                    lineTo(left, top + r)
+                    quadraticTo(left, top, left + r, top)
+                    close()
+                }
+                val penPath = Path().apply {
+                    moveTo(cx + bw * 0.22f, cy + bh * 0.65f)
+                    lineTo(cx + bw * 0.48f, cy + bh * 0.12f)
+                    lineTo(cx + bw * 0.56f, cy + bh * 0.20f)
+                    lineTo(cx + bw * 0.30f, cy + bh * 0.72f)
+                    close()
+                }
+                onDrawBehind {
+                    drawPath(path = bubblePath, color = bubbleColor.copy(alpha = 0.88f), style = stroke)
+                    drawLine(
+                        color = bubbleColor.copy(alpha = 0.65f),
+                        start = Offset(cx - bw * 0.28f, cy - 3.dp.toPx()),
+                        end = Offset(cx + bw * 0.22f, cy - 3.dp.toPx()),
+                        strokeWidth = 2.2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                    drawLine(
+                        color = accent,
+                        start = Offset(cx - bw * 0.28f, cy + 5.dp.toPx()),
+                        end = Offset(cx + bw * 0.06f, cy + 5.dp.toPx()),
+                        strokeWidth = 2.2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                    drawPath(path = penPath, color = accent)
+                }
+            },
+    )
+}
+
+@Composable
+private fun CustomSparkGraphic(modifier: Modifier = Modifier) {
+    val bgColor = KenjiColors.SurfaceInset
+    val rimColor = KenjiColors.HairlineTop
+    val accent = KenjiColors.Sage
+    val ringColor = KenjiColors.Secondary
+    val leafShape = remember {
+        RoundedCornerShape(topStart = 16.dp, topEnd = 32.dp, bottomEnd = 16.dp, bottomStart = 24.dp)
+    }
+    Box(
+        modifier = modifier
+            .clip(leafShape)
+            .background(bgColor)
+            .border(1.dp, rimColor, leafShape)
+            .drawWithCache {
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.5f
+                val outerR = size.minDimension * 0.28f
+                val innerR = size.minDimension * 0.09f
+                val orbitStroke = Stroke(
+                    width = 1.6.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()), 0f),
+                )
+                val sparkPath = Path().apply {
+                    moveTo(cx, cy - outerR)
+                    quadraticTo(cx + innerR * 0.4f, cy - innerR * 0.4f, cx + outerR, cy)
+                    quadraticTo(cx + innerR * 0.4f, cy + innerR * 0.4f, cx, cy + outerR)
+                    quadraticTo(cx - innerR * 0.4f, cy + innerR * 0.4f, cx - outerR, cy)
+                    quadraticTo(cx - innerR * 0.4f, cy - innerR * 0.4f, cx, cy - outerR)
+                    close()
+                }
+                onDrawBehind {
+                    drawCircle(
+                        color = ringColor.copy(alpha = 0.45f),
+                        radius = outerR * 1.15f,
+                        center = Offset(cx, cy),
+                        style = orbitStroke,
+                    )
+                    drawPath(path = sparkPath, color = accent)
+                    drawCircle(
+                        color = KenjiColors.OnPrimary,
+                        radius = 3.dp.toPx(),
+                        center = Offset(cx, cy),
+                    )
+                }
+            },
+    )
 }
 
 @Composable
@@ -2341,11 +2638,12 @@ private fun TodayDayModeRow(
     selected: DayMode,
     onSelect: (DayMode) -> Unit,
     modifier: Modifier = Modifier,
+    tileHeight: androidx.compose.ui.unit.Dp = 56.dp,
 ) {
     val haptics = LocalHapticFeedback.current
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             text = "DAY MODE",
@@ -2385,7 +2683,7 @@ private fun TodayDayModeRow(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .height(56.dp)
+                        .height(tileHeight)
                         .clip(RoundedCornerShape(14.dp))
                         .background(bgColor)
                         .border(if (isSelected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
@@ -2451,23 +2749,22 @@ private fun StreakSheetContent(
 
     val animatedStreak by animateIntAsState(
         targetValue = evaluation.streakDays,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 220f),
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "current_streak_count",
     )
     val animatedLongest by animateIntAsState(
         targetValue = evaluation.longestStreakDays,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 220f),
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "longest_streak_count",
     )
-    val cardsEnterScale = remember { Animatable(0.94f) }
+    val cardsEnterScale = remember { Animatable(0.97f) }
     LaunchedEffect(Unit) {
-        cardsEnterScale.animateTo(1f, KenjiMotion.JellySpring)
+        cardsEnterScale.animateTo(1f, KenjiMotion.SmoothSpring)
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -2487,9 +2784,21 @@ private fun StreakSheetContent(
                 },
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val currentBg = if (isCurrentZero) KenjiColors.TerracottaSurface else KenjiColors.SageSurface
-            val currentRim = if (isCurrentZero) KenjiColors.TerracottaRim else KenjiColors.SageRim
-            val currentAccent = if (isCurrentZero) KenjiColors.Terracotta else KenjiColors.Sage
+            val currentBg by animateColorAsState(
+                targetValue = if (isCurrentZero) KenjiColors.TerracottaSurface else KenjiColors.SageSurface,
+                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                label = "streak_current_bg",
+            )
+            val currentRim by animateColorAsState(
+                targetValue = if (isCurrentZero) KenjiColors.TerracottaRim else KenjiColors.SageRim,
+                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                label = "streak_current_rim",
+            )
+            val currentAccent by animateColorAsState(
+                targetValue = if (isCurrentZero) KenjiColors.Terracotta else KenjiColors.Sage,
+                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                label = "streak_current_accent",
+            )
             val leftShape = RoundedCornerShape(
                 topStart = 44.dp,
                 topEnd = 18.dp,
@@ -2501,7 +2810,7 @@ private fun StreakSheetContent(
                     .weight(1.25f)
                     .fillMaxHeight()
                     .clip(leftShape)
-                    .background(currentBg)
+                    .drawBehind { drawRect(currentBg) }
                     .border(1.dp, currentRim, leftShape)
                     .padding(horizontal = 18.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.Center,
@@ -2590,13 +2899,13 @@ private fun StreakSheetContent(
                 transitionSpec = {
                     val forward = targetState > initialState
                     val sign = if (forward) 1 else -1
-                    (slideInHorizontally(KenjiMotion.JellyOffsetSpring) { sign * (it / 3) } +
-                        scaleIn(initialScale = 0.94f, animationSpec = KenjiMotion.JellySpring) +
-                        fadeIn(tween(180)))
+                    (
+                        slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { sign * (it / 4) } +
+                            fadeIn(tween(240, easing = FastOutSlowInEasing))
+                        )
                         .togetherWith(
-                            slideOutHorizontally(KenjiMotion.JellyOffsetSpring) { -sign * (it / 3) } +
-                                scaleOut(targetScale = 0.94f, animationSpec = KenjiMotion.JellySpring) +
-                                fadeOut(tween(140)),
+                            slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -sign * (it / 4) } +
+                                fadeOut(tween(180)),
                         )
                 },
                 label = "streak_week_slide",
@@ -2604,37 +2913,20 @@ private fun StreakSheetContent(
                 val dotsForWeek = remember(todayIst, targetOffset, evaluation.dayStatesByIso) {
                     TodaySchedulePlanner.weekDots(todayIst, targetOffset, evaluation.dayStatesByIso)
                 }
-                val hasToday = remember(dotsForWeek, todayIst) {
-                    dotsForWeek.any { it.date.iso == todayIst.iso }
-                }
-                val todayPulse = if (hasToday) {
-                    val infiniteTransition = rememberInfiniteTransition(label = "today_stone_pulse")
-                    infiniteTransition.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 1f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
-                            repeatMode = RepeatMode.Reverse,
-                        ),
-                        label = "today_pulse_alpha",
-                    )
-                } else {
-                    null
-                }
 
-                val stoneScales = remember(targetOffset) { List(7) { Animatable(0.76f) } }
+                val stoneScales = remember(targetOffset) { List(7) { Animatable(0.88f) } }
                 val stoneAlphas = remember(targetOffset) { List(7) { Animatable(0f) } }
                 val pathAlpha = remember(targetOffset) { Animatable(0f) }
 
                 LaunchedEffect(targetOffset) {
                     launch {
-                        pathAlpha.animateTo(1f, tween(240))
+                        pathAlpha.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
                     }
                     for (i in 0 until 7) {
                         launch {
-                            delay(i * 26L)
-                            launch { stoneAlphas[i].animateTo(1f, tween(160)) }
-                            stoneScales[i].animateTo(1f, KenjiMotion.JellySpring)
+                            delay(i * 28L)
+                            launch { stoneAlphas[i].animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
+                            stoneScales[i].animateTo(1f, KenjiMotion.SmoothSpring)
                         }
                     }
                 }
@@ -2652,7 +2944,6 @@ private fun StreakSheetContent(
                                     todayDone = todayDone,
                                     scaleProvider = { stoneScales[idx].value },
                                     alphaProvider = { stoneAlphas[idx].value },
-                                    pulseProvider = { todayPulse?.value ?: 0f },
                                     onStartTodayStone = onStartTodayStone,
                                 )
                             }
@@ -2792,20 +3083,22 @@ private fun SteppingStoneNode(
     todayDone: Boolean,
     scaleProvider: () -> Float,
     alphaProvider: () -> Float,
-    pulseProvider: () -> Float,
     onStartTodayStone: () -> Unit,
 ) {
     val local = remember(dot.date.iso) { dot.date.toLocalDate() }
-    val stoneSize = if (isToday) 80.dp else if (index % 2 == 0) 64.dp else 56.dp
-    val bg = when {
-        dot.state == StreakDayState.ACTIVE -> KenjiColors.SageSurface
-        dot.state == StreakDayState.FROZEN -> KenjiColors.FrozenSurface
-        isToday -> KenjiColors.TerracottaSurface
-        else -> KenjiColors.SurfaceCard
-    }
+    val stoneSize = if (isToday) 78.dp else if (index % 2 == 0) 64.dp else 56.dp
+    val bg by animateColorAsState(
+        targetValue = when {
+            dot.state == StreakDayState.ACTIVE -> KenjiColors.SageSurface
+            dot.state == StreakDayState.FROZEN -> KenjiColors.FrozenSurface
+            isToday -> KenjiColors.TerracottaSurface
+            else -> KenjiColors.SurfaceCard
+        },
+        animationSpec = tween(240, easing = FastOutSlowInEasing),
+        label = "stone_bg_${dot.date.iso}",
+    )
+    // Plain red/terracotta circle focus for today; semantic rim for other days
     val borderColor = when {
-        isToday && dot.state == StreakDayState.ACTIVE -> KenjiColors.Sage
-        isToday && dot.state == StreakDayState.FROZEN -> KenjiColors.Frozen
         isToday -> KenjiColors.Terracotta
         dot.state == StreakDayState.ACTIVE -> KenjiColors.SageRim
         dot.state == StreakDayState.FROZEN -> KenjiColors.Frozen
@@ -2827,27 +3120,8 @@ private fun SteppingStoneNode(
                 scaleY = s
                 alpha = alphaProvider()
             }
-            .then(
-                if (isToday) {
-                    Modifier.drawBehind {
-                        val p = pulseProvider()
-                        val baseR = size.minDimension / 2f
-                        drawCircle(
-                            color = borderColor.copy(alpha = 0.14f + 0.14f * p),
-                            radius = baseR + 7.dp.toPx() + 4.dp.toPx() * p,
-                        )
-                        drawCircle(
-                            color = borderColor.copy(alpha = 0.30f + 0.40f * p),
-                            radius = baseR + 3.dp.toPx() + 2.5.dp.toPx() * p,
-                            style = Stroke(width = 1.75.dp.toPx()),
-                        )
-                    }
-                } else {
-                    Modifier
-                },
-            )
             .clip(CircleShape)
-            .background(bg)
+            .drawBehind { drawRect(bg) }
             .border(borderW, borderColor, CircleShape)
             .then(pressMod),
         contentAlignment = Alignment.Center,
@@ -2918,24 +3192,25 @@ private fun DailySchedule24hWheel(
 ) {
     val enabledBlocks = remember(blocks) { blocks.filter { it.isEnabled } }
     val trackColor = KenjiColors.SurfaceInset
-    val tickColor = KenjiColors.HairlineTop
+    val majorTickColor = KenjiColors.Secondary.copy(alpha = 0.65f)
+    val minorTickColor = KenjiColors.HairlineTop
     val ankiColor = KenjiColors.Terracotta
     val studyColor = KenjiColors.Sage
     val otherColor = KenjiColors.Primary
 
     Box(
-        modifier = modifier.size(116.dp),
+        modifier = modifier.size(164.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .size(88.dp)
+                .size(126.dp)
                 .drawWithCache {
-                    val strokePx = 9.dp.toPx()
-                    val pad = strokePx / 2f + 2.dp.toPx()
+                    val strokePx = 12.dp.toPx()
+                    val pad = strokePx / 2f + 3.dp.toPx()
                     val arcSize = Size(size.width - pad * 2f, size.height - pad * 2f)
                     val arcTopLeft = Offset(pad, pad)
-                    val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    val stroke = Stroke(width = strokePx, cap = StrokeCap.Butt)
                     val center = Offset(size.width / 2f, size.height / 2f)
                     val outerR = size.minDimension / 2f
 
@@ -2943,7 +3218,7 @@ private fun DailySchedule24hWheel(
                         val parsed = IstDate.parseStrictIstTime(b.startTimeIst) ?: return@mapNotNull null
                         val startMin = parsed.hour * 60 + parsed.minute
                         val startDeg = -90f + (startMin / 1440f) * 360f
-                        val sweepDeg = ((b.targetMin.coerceAtLeast(10) / 1440f) * 360f).coerceAtLeast(6f)
+                        val sweepDeg = ((b.targetMin.coerceAtLeast(10) / 1440f) * 360f).coerceAtLeast(7f)
                         val color = when {
                             b.defaultKind == SessionKind.ANKI.name -> ankiColor
                             b.pillar == Pillar.OTHER.name -> otherColor
@@ -2962,15 +3237,17 @@ private fun DailySchedule24hWheel(
                             size = arcSize,
                             style = stroke,
                         )
-                        for (h in 0 until 4) {
-                            val angle = Math.toRadians((h * 90 - 90).toDouble())
+                        for (h in 0 until 8) {
+                            val isCardinal = h % 2 == 0
+                            val angle = Math.toRadians((h * 45 - 90).toDouble())
                             val cosA = cos(angle).toFloat()
                             val sinA = sin(angle).toFloat()
+                            val len = if (isCardinal) 7.dp.toPx() else 4.dp.toPx()
                             drawLine(
-                                color = tickColor,
-                                start = Offset(center.x + (outerR - 6.dp.toPx()) * cosA, center.y + (outerR - 6.dp.toPx()) * sinA),
+                                color = if (isCardinal) majorTickColor else minorTickColor,
+                                start = Offset(center.x + (outerR - len) * cosA, center.y + (outerR - len) * sinA),
                                 end = Offset(center.x + outerR * cosA, center.y + outerR * sinA),
-                                strokeWidth = 1.5.dp.toPx(),
+                                strokeWidth = if (isCardinal) 1.8.dp.toPx() else 1.2.dp.toPx(),
                                 cap = StrokeCap.Round,
                             )
                         }
@@ -2990,26 +3267,38 @@ private fun DailySchedule24hWheel(
                 },
         )
         Text(
-            text = "0",
-            style = KenjiTabularCounter.copy(fontSize = 10.sp, color = KenjiColors.Muted),
+            text = "00",
+            style = KenjiTabularCounter.copy(fontSize = 11.sp, color = KenjiColors.Secondary),
             modifier = Modifier.align(Alignment.TopCenter),
         )
         Text(
-            text = "6",
-            style = KenjiTabularCounter.copy(fontSize = 10.sp, color = KenjiColors.Muted),
+            text = "06",
+            style = KenjiTabularCounter.copy(fontSize = 11.sp, color = KenjiColors.Secondary),
             modifier = Modifier.align(Alignment.CenterEnd),
         )
         Text(
             text = "12",
-            style = KenjiTabularCounter.copy(fontSize = 10.sp, color = KenjiColors.Muted),
+            style = KenjiTabularCounter.copy(fontSize = 11.sp, color = KenjiColors.Secondary),
             modifier = Modifier.align(Alignment.BottomCenter),
         )
         Text(
             text = "18",
-            style = KenjiTabularCounter.copy(fontSize = 10.sp, color = KenjiColors.Muted),
+            style = KenjiTabularCounter.copy(fontSize = 11.sp, color = KenjiColors.Secondary),
             modifier = Modifier.align(Alignment.CenterStart),
         )
     }
+}
+
+private enum class BlockTypeOption(val label: String, val pillar: Pillar, val defaultKind: SessionKind) {
+    STUDY("Study", Pillar.CBSE, SessionKind.SOLVE_PEN),
+    LANGUAGE("Language", Pillar.LANGUAGE, SessionKind.IMMERSION),
+    OTHERS("Others", Pillar.OTHER, SessionKind.OTHER),
+}
+
+private enum class BlockRepeatOption(val label: String, val mask: String) {
+    EVERY_DAY("Every day", "ALL"),
+    WEEKDAYS("Weekdays", "WEEKDAY"),
+    WEEKENDS("Weekends", "WEEKEND"),
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -3069,78 +3358,105 @@ private fun ScheduleEditorSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 320.dp, max = 600.dp)
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .height(572.dp)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TodaySheetTopHeader(
-            title = if (!showForm) "Daily schedule" else if (editingId == null) "New Block" else "Edit Block",
-            kicker = if (showForm) "DAILY SCHEDULE" else null,
+            title = if (!showForm) "Schedule" else if (editingId == null) "New Block" else "Edit Block",
+            kicker = if (showForm) "SCHEDULE" else null,
             kickerColor = KenjiColors.Sage,
         )
 
-        Crossfade(
+        AnimatedContent(
             targetState = showForm,
-            animationSpec = tween(durationMillis = 180),
-            label = "schedule_editor_crossfade",
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                (
+                    fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                        slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 18 }
+                    ) togetherWith (
+                    fadeOut(tween(160)) +
+                        slideOutVertically(tween(160)) { -it / 18 }
+                    )
+            },
+            label = "schedule_editor_transition",
         ) { isForm ->
             if (isForm) {
                 val previewShape = remember {
-                    RoundedCornerShape(topStart = 40.dp, topEnd = 14.dp, bottomEnd = 40.dp, bottomStart = 40.dp)
+                    RoundedCornerShape(topStart = 32.dp, topEnd = 14.dp, bottomEnd = 32.dp, bottomStart = 32.dp)
                 }
                 val domeShape = remember {
-                    RoundedCornerShape(topStart = 52.dp, topEnd = 52.dp, bottomEnd = 18.dp, bottomStart = 18.dp)
+                    RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp, bottomEnd = 16.dp, bottomStart = 16.dp)
                 }
                 val invertedDomeShape = remember {
-                    RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 52.dp, bottomStart = 52.dp)
+                    RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 38.dp, bottomStart = 38.dp)
                 }
                 val endTimeIst = stepHhMm(startTimeIst, targetMin)
-                val pillarLabel = when (pillar) {
-                    Pillar.CBSE -> "Study"
-                    Pillar.LANGUAGE -> "Language"
-                    else -> "Others"
+                val selectedType = when (pillar) {
+                    Pillar.LANGUAGE -> BlockTypeOption.LANGUAGE
+                    Pillar.OTHER -> BlockTypeOption.OTHERS
+                    else -> BlockTypeOption.STUDY
                 }
-                val previewBg = when (pillar) {
-                    Pillar.CBSE -> KenjiColors.SageSurface
-                    Pillar.LANGUAGE -> KenjiColors.TerracottaSurface
-                    else -> KenjiColors.SurfaceCard
+                val selectedRepeat = when (daysMask) {
+                    "WEEKDAY" -> BlockRepeatOption.WEEKDAYS
+                    "WEEKEND" -> BlockRepeatOption.WEEKENDS
+                    else -> BlockRepeatOption.EVERY_DAY
                 }
-                val previewRim = when (pillar) {
-                    Pillar.CBSE -> KenjiColors.SageRim
-                    Pillar.LANGUAGE -> KenjiColors.TerracottaRim
-                    else -> KenjiColors.HairlineTop
-                }
-                val previewAccent = when (pillar) {
-                    Pillar.CBSE -> KenjiColors.Sage
-                    Pillar.LANGUAGE -> KenjiColors.Terracotta
-                    else -> KenjiColors.Primary
-                }
+                val previewBg by animateColorAsState(
+                    targetValue = when (pillar) {
+                        Pillar.CBSE -> KenjiColors.SageSurface
+                        Pillar.LANGUAGE -> KenjiColors.TerracottaSurface
+                        else -> KenjiColors.SurfaceCard
+                    },
+                    animationSpec = tween(220),
+                    label = "preview_bg",
+                )
+                val previewRim by animateColorAsState(
+                    targetValue = when (pillar) {
+                        Pillar.CBSE -> KenjiColors.SageRim
+                        Pillar.LANGUAGE -> KenjiColors.TerracottaRim
+                        else -> KenjiColors.HairlineTop
+                    },
+                    animationSpec = tween(220),
+                    label = "preview_rim",
+                )
+                val previewAccent by animateColorAsState(
+                    targetValue = when (pillar) {
+                        Pillar.CBSE -> KenjiColors.Sage
+                        Pillar.LANGUAGE -> KenjiColors.Terracotta
+                        else -> KenjiColors.Primary
+                    },
+                    animationSpec = tween(220),
+                    label = "preview_accent",
+                )
 
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    // Live preview card
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // Live preview card (compact)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(previewShape)
-                            .background(previewBg)
+                            .drawBehind { drawRect(previewBg) }
                             .border(1.dp, previewRim, previewShape)
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(42.dp)
                                 .clip(CircleShape)
-                                .border(3.dp, previewAccent, CircleShape),
+                                .border(2.5.dp, previewAccent, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = "$targetMin",
                                 style = KenjiTabular.copy(
-                                    fontSize = 15.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = KenjiColors.Primary,
                                 ),
@@ -3148,12 +3464,12 @@ private fun ScheduleEditorSheetContent(
                         }
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
                         ) {
                             Text(
-                                text = "${if (timeValid) startTimeIst else "--:--"} – $endTimeIst · $pillarLabel",
+                                text = "${if (timeValid) startTimeIst else "--:--"} – $endTimeIst · ${selectedType.label}",
                                 style = KenjiTabularCounter.copy(
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     color = KenjiColors.Secondary,
                                     fontWeight = FontWeight.Normal,
                                 ),
@@ -3162,8 +3478,8 @@ private fun ScheduleEditorSheetContent(
                             Text(
                                 text = title.ifBlank { "Your block title" },
                                 fontFamily = KenjiSerif,
-                                fontSize = 20.sp,
-                                lineHeight = 24.sp,
+                                fontSize = 18.sp,
+                                lineHeight = 22.sp,
                                 color = if (title.isBlank()) KenjiColors.Secondary else KenjiColors.Primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -3176,9 +3492,10 @@ private fun ScheduleEditorSheetContent(
                         onValueChange = { title = it },
                         label = "Block Title",
                         placeholder = "e.g. Evening Physics Drill",
+                        openInPopup = true,
                     )
 
-                    // Side-by-side dome STARTS + inverted-dome MINUTES cards
+                    // Side-by-side compact dome STARTS + inverted-dome MINUTES cards
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -3192,9 +3509,9 @@ private fun ScheduleEditorSheetContent(
                                 .clip(domeShape)
                                 .background(KenjiColors.SurfaceCard)
                                 .border(1.dp, KenjiColors.HairlineSubtle, domeShape)
-                                .padding(horizontal = 14.dp, vertical = 16.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
                                 text = "STARTS",
@@ -3206,8 +3523,8 @@ private fun ScheduleEditorSheetContent(
                             Text(
                                 text = startTimeIst,
                                 fontFamily = KenjiSerif,
-                                fontSize = 30.sp,
-                                lineHeight = 34.sp,
+                                fontSize = 26.sp,
+                                lineHeight = 30.sp,
                                 color = KenjiColors.Primary,
                             )
                             Row(
@@ -3216,31 +3533,31 @@ private fun ScheduleEditorSheetContent(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(width = 44.dp, height = 36.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .size(width = 44.dp, height = 34.dp)
+                                        .clip(RoundedCornerShape(11.dp))
                                         .background(KenjiColors.SurfaceElevated)
-                                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(12.dp))
+                                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(11.dp))
                                         .liquidPress {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             startTimeIst = stepHhMm(startTimeIst, -15)
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Lucide.Minus, contentDescription = "-15m", tint = KenjiColors.Primary, modifier = Modifier.size(16.dp))
+                                    Icon(Lucide.Minus, contentDescription = "-15m", tint = KenjiColors.Primary, modifier = Modifier.size(15.dp))
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .size(width = 44.dp, height = 36.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .size(width = 44.dp, height = 34.dp)
+                                        .clip(RoundedCornerShape(11.dp))
                                         .background(KenjiColors.SurfaceElevated)
-                                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(12.dp))
+                                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(11.dp))
                                         .liquidPress {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             startTimeIst = stepHhMm(startTimeIst, 15)
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Lucide.Plus, contentDescription = "+15m", tint = KenjiColors.Primary, modifier = Modifier.size(16.dp))
+                                    Icon(Lucide.Plus, contentDescription = "+15m", tint = KenjiColors.Primary, modifier = Modifier.size(15.dp))
                                 }
                             }
                         }
@@ -3252,9 +3569,9 @@ private fun ScheduleEditorSheetContent(
                                 .clip(invertedDomeShape)
                                 .background(KenjiColors.SurfaceCard)
                                 .border(1.dp, KenjiColors.HairlineSubtle, invertedDomeShape)
-                                .padding(horizontal = 14.dp, vertical = 16.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
                                 text = "MINUTES",
@@ -3266,8 +3583,8 @@ private fun ScheduleEditorSheetContent(
                             Text(
                                 text = "$targetMin",
                                 style = KenjiTabular.copy(
-                                    fontSize = 30.sp,
-                                    lineHeight = 34.sp,
+                                    fontSize = 26.sp,
+                                    lineHeight = 30.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = KenjiColors.Primary,
                                 ),
@@ -3278,38 +3595,38 @@ private fun ScheduleEditorSheetContent(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(width = 44.dp, height = 36.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .size(width = 44.dp, height = 34.dp)
+                                        .clip(RoundedCornerShape(11.dp))
                                         .background(KenjiColors.SurfaceElevated)
-                                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(12.dp))
+                                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(11.dp))
                                         .liquidPress {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             targetMinText = (targetMin - 5).coerceAtLeast(5).toString()
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Lucide.Minus, contentDescription = "-5m", tint = KenjiColors.Primary, modifier = Modifier.size(16.dp))
+                                    Icon(Lucide.Minus, contentDescription = "-5m", tint = KenjiColors.Primary, modifier = Modifier.size(15.dp))
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .size(width = 44.dp, height = 36.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .size(width = 44.dp, height = 34.dp)
+                                        .clip(RoundedCornerShape(11.dp))
                                         .background(KenjiColors.SurfaceElevated)
-                                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(12.dp))
+                                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(11.dp))
                                         .liquidPress {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             targetMinText = (targetMin + 5).coerceAtMost(360).toString()
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Lucide.Plus, contentDescription = "+5m", tint = KenjiColors.Primary, modifier = Modifier.size(16.dp))
+                                    Icon(Lucide.Plus, contentDescription = "+5m", tint = KenjiColors.Primary, modifier = Modifier.size(15.dp))
                                 }
                             }
                         }
                     }
 
-                    // TYPE selector
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Inline fluid morphing TYPE segmented control
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = "TYPE",
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -3317,48 +3634,20 @@ private fun ScheduleEditorSheetContent(
                                 letterSpacing = 1.sp,
                             ),
                         )
-                        Row(
+                        KenjiSegmentedControl(
+                            options = BlockTypeOption.entries,
+                            selected = selectedType,
+                            label = { it.label },
+                            onSelect = { opt ->
+                                pillar = opt.pillar
+                                defaultKind = opt.defaultKind
+                            },
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
-                                Triple(Pillar.CBSE, "Study", SessionKind.SOLVE_PEN),
-                                Triple(Pillar.LANGUAGE, "Language", SessionKind.IMMERSION),
-                                Triple(Pillar.OTHER, "Others", SessionKind.OTHER),
-                            ).forEach { (pOpt, pLabel, kindOpt) ->
-                                val isSel = pillar == pOpt
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(if (isSel) KenjiColors.SageSurface else KenjiColors.SurfaceInset)
-                                        .border(
-                                            1.dp,
-                                            if (isSel) KenjiColors.SageRim else KenjiColors.HairlineSubtle,
-                                            RoundedCornerShape(16.dp),
-                                        )
-                                        .liquidPress {
-                                            pillar = pOpt
-                                            defaultKind = kindOpt
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = pLabel,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            color = if (isSel) KenjiColors.Primary else KenjiColors.Secondary,
-                                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
-                                        ),
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
+                        )
                     }
 
-                    // REPEAT selector
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Inline fluid morphing REPEAT segmented control
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = "REPEAT",
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -3366,52 +3655,26 @@ private fun ScheduleEditorSheetContent(
                                 letterSpacing = 1.sp,
                             ),
                         )
-                        Row(
+                        KenjiSegmentedControl(
+                            options = BlockRepeatOption.entries,
+                            selected = selectedRepeat,
+                            label = { it.label },
+                            onSelect = { opt -> daysMask = opt.mask },
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
-                                "ALL" to "Every day",
-                                "WEEKDAY" to "Weekdays",
-                                "WEEKEND" to "Weekends",
-                            ).forEach { (mask, maskLabel) ->
-                                val isSel = daysMask == mask
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(if (isSel) KenjiColors.SageSurface else KenjiColors.SurfaceInset)
-                                        .border(
-                                            1.dp,
-                                            if (isSel) KenjiColors.SageRim else KenjiColors.HairlineSubtle,
-                                            RoundedCornerShape(16.dp),
-                                        )
-                                        .liquidPress { daysMask = mask },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = maskLabel,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            color = if (isSel) KenjiColors.Primary else KenjiColors.Secondary,
-                                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
-                                        ),
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
+                        )
                     }
+
+                    Spacer(modifier = Modifier.weight(1f))
 
                     val currentEditId = editingId
                     if (currentEditId != null) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(24.dp))
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(21.dp))
                                 .background(KenjiColors.TerracottaSurface)
-                                .border(1.dp, KenjiColors.TerracottaRim, RoundedCornerShape(24.dp))
+                                .border(1.dp, KenjiColors.TerracottaRim, RoundedCornerShape(21.dp))
                                 .liquidPress {
                                     onDeleteBlock(currentEditId)
                                     onShowFormChange(false)
@@ -3424,7 +3687,7 @@ private fun ScheduleEditorSheetContent(
                                 Lucide.Trash2,
                                 contentDescription = "Delete",
                                 tint = KenjiColors.Terracotta,
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(14.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
@@ -3466,207 +3729,189 @@ private fun ScheduleEditorSheetContent(
                         bottomEnd = 14.dp,
                     )
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = "${localBlocks.size} blocks",
-                                style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
-                            )
-                            if (waitingCount > 0) {
-                                Row(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(KenjiColors.TerracottaSurface)
-                                        .border(1.dp, KenjiColors.TerracottaRim, CircleShape)
-                                        .liquidPress(onClick = onOpenWaiting)
-                                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Text(
-                                        text = "Waiting ($waitingCount)",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            color = KenjiColors.Terracotta,
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                    )
-                                    Icon(
-                                        imageVector = Lucide.ChevronRight,
-                                        contentDescription = null,
-                                        tint = KenjiColors.Terracotta,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                }
-                            }
-                        }
-
                         DailySchedule24hWheel(blocks = localBlocks)
                     }
 
                     if (localBlocks.isEmpty()) {
-                        Text(
-                            text = "No schedule blocks yet. Tap + to create one.",
-                            style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
-                            textAlign = TextAlign.Center,
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 20.dp),
-                        )
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "No schedule blocks yet. Tap + to create one.",
+                                style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            localBlocks.forEach { b ->
-                                key(b.id) {
-                                    val isDragged = b.id == draggedId
-                                    val accentColor = when {
-                                        b.defaultKind == SessionKind.ANKI.name -> KenjiColors.Terracotta
-                                        b.pillar == Pillar.OTHER.name -> KenjiColors.Primary
-                                        else -> KenjiColors.Sage
-                                    }
-                                    Row(
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .clipToBounds(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp),
+                        ) {
+                            items(
+                                items = localBlocks,
+                                key = { it.id },
+                                contentType = { "schedule_block" },
+                            ) { b ->
+                                val isDragged = b.id == draggedId
+                                val accentColor = when {
+                                    b.defaultKind == SessionKind.ANKI.name -> KenjiColors.Terracotta
+                                    b.pillar == Pillar.OTHER.name -> KenjiColors.Primary
+                                    else -> KenjiColors.Sage
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem()
+                                        .heightIn(min = 60.dp)
+                                        .zIndex(if (isDragged) 2f else 0f)
+                                        .graphicsLayer {
+                                            translationY = if (isDragged) dragOffsetY else 0f
+                                            val s = if (isDragged) 1.02f else 1f
+                                            scaleX = s
+                                            scaleY = s
+                                        }
+                                        .onSizeChanged { if (it.height > 0) rowHeightPx = it.height }
+                                        .clip(blockRowShape)
+                                        .background(KenjiColors.SurfaceCard)
+                                        .border(1.dp, KenjiColors.HairlineSubtle, blockRowShape)
+                                        .combinedClickable(
+                                            onClick = {
+                                                editingId = b.id
+                                                title = b.title
+                                                startTimeIst = b.startTimeIst
+                                                targetMinText = b.targetMin.toString()
+                                                pillar = runCatching { Pillar.valueOf(b.pillar) }.getOrDefault(Pillar.CBSE)
+                                                defaultKind = runCatching { SessionKind.valueOf(b.defaultKind) }.getOrDefault(SessionKind.SOLVE_PEN)
+                                                daysMask = b.daysMask
+                                                onShowFormChange(true)
+                                            },
+                                            onLongClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                editingId = b.id
+                                                title = b.title
+                                                startTimeIst = b.startTimeIst
+                                                targetMinText = b.targetMin.toString()
+                                                pillar = runCatching { Pillar.valueOf(b.pillar) }.getOrDefault(Pillar.CBSE)
+                                                defaultKind = runCatching { SessionKind.valueOf(b.defaultKind) }.getOrDefault(SessionKind.SOLVE_PEN)
+                                                daysMask = b.daysMask
+                                                onShowFormChange(true)
+                                            },
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Box(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .zIndex(if (isDragged) 2f else 0f)
-                                            .graphicsLayer {
-                                                translationY = if (isDragged) dragOffsetY else 0f
-                                                val s = if (isDragged) 1.02f else 1f
-                                                scaleX = s
-                                                scaleY = s
-                                            }
-                                            .onSizeChanged { if (it.height > 0) rowHeightPx = it.height }
-                                            .clip(blockRowShape)
-                                            .background(KenjiColors.SurfaceCard)
-                                            .border(1.dp, KenjiColors.HairlineSubtle, blockRowShape)
-                                            .combinedClickable(
-                                                onClick = {
-                                                    editingId = b.id
-                                                    title = b.title
-                                                    startTimeIst = b.startTimeIst
-                                                    targetMinText = b.targetMin.toString()
-                                                    pillar = runCatching { Pillar.valueOf(b.pillar) }.getOrDefault(Pillar.CBSE)
-                                                    defaultKind = runCatching { SessionKind.valueOf(b.defaultKind) }.getOrDefault(SessionKind.SOLVE_PEN)
-                                                    daysMask = b.daysMask
-                                                    onShowFormChange(true)
-                                                },
-                                                onLongClick = {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    editingId = b.id
-                                                    title = b.title
-                                                    startTimeIst = b.startTimeIst
-                                                    targetMinText = b.targetMin.toString()
-                                                    pillar = runCatching { Pillar.valueOf(b.pillar) }.getOrDefault(Pillar.CBSE)
-                                                    defaultKind = runCatching { SessionKind.valueOf(b.defaultKind) }.getOrDefault(SessionKind.SOLVE_PEN)
-                                                    daysMask = b.daysMask
-                                                    onShowFormChange(true)
-                                                },
-                                            )
-                                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                            .size(40.dp)
+                                            .pointerInput(b.id) {
+                                                detectVerticalDragGestures(
+                                                    onDragStart = {
+                                                        draggedId = b.id
+                                                        dragStartIndex = currentBlocks.indexOfFirst { it.id == b.id }
+                                                        dragOffsetY = 0f
+                                                    },
+                                                    onVerticalDrag = { change, dragAmount ->
+                                                        change.consume()
+                                                        val list = currentBlocks.toMutableList()
+                                                        var curIdx = list.indexOfFirst { it.id == b.id }
+                                                        if (curIdx < 0) return@detectVerticalDragGestures
+                                                        dragOffsetY += dragAmount
+                                                        val step = rowHeightPx.coerceAtLeast(1)
+                                                        while (dragOffsetY > step * 0.55f && curIdx < list.lastIndex) {
+                                                            val item = list.removeAt(curIdx)
+                                                            list.add(curIdx + 1, item)
+                                                            curIdx += 1
+                                                            dragOffsetY -= step
+                                                        }
+                                                        while (dragOffsetY < -step * 0.55f && curIdx > 0) {
+                                                            val item = list.removeAt(curIdx)
+                                                            list.add(curIdx - 1, item)
+                                                            curIdx -= 1
+                                                            dragOffsetY += step
+                                                        }
+                                                        localBlocks = list
+                                                    },
+                                                    onDragEnd = {
+                                                        val finalIdx = currentBlocks.indexOfFirst { it.id == b.id }
+                                                        val moved = dragStartIndex >= 0 && finalIdx >= 0 && finalIdx != dragStartIndex
+                                                        if (moved) {
+                                                            val adapted = interpolateMovedScheduleBlock(currentBlocks, b.id)
+                                                            localBlocks = adapted
+                                                            currentOnReorder(adapted)
+                                                        }
+                                                        draggedId = null
+                                                        dragStartIndex = -1
+                                                        dragOffsetY = 0f
+                                                    },
+                                                    onDragCancel = {
+                                                        localBlocks = blocks
+                                                        draggedId = null
+                                                        dragStartIndex = -1
+                                                        dragOffsetY = 0f
+                                                    },
+                                                )
+                                            },
+                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(32.dp)
-                                                .pointerInput(b.id) {
-                                                    detectVerticalDragGestures(
-                                                        onDragStart = {
-                                                            draggedId = b.id
-                                                            dragStartIndex = currentBlocks.indexOfFirst { it.id == b.id }
-                                                            dragOffsetY = 0f
-                                                        },
-                                                        onVerticalDrag = { change, dragAmount ->
-                                                            change.consume()
-                                                            val list = currentBlocks.toMutableList()
-                                                            var curIdx = list.indexOfFirst { it.id == b.id }
-                                                            if (curIdx < 0) return@detectVerticalDragGestures
-                                                            dragOffsetY += dragAmount
-                                                            val step = rowHeightPx.coerceAtLeast(1)
-                                                            while (dragOffsetY > step * 0.55f && curIdx < list.lastIndex) {
-                                                                val item = list.removeAt(curIdx)
-                                                                list.add(curIdx + 1, item)
-                                                                curIdx += 1
-                                                                dragOffsetY -= step
-                                                            }
-                                                            while (dragOffsetY < -step * 0.55f && curIdx > 0) {
-                                                                val item = list.removeAt(curIdx)
-                                                                list.add(curIdx - 1, item)
-                                                                curIdx -= 1
-                                                                dragOffsetY += step
-                                                            }
-                                                            localBlocks = list
-                                                        },
-                                                        onDragEnd = {
-                                                            val finalIdx = currentBlocks.indexOfFirst { it.id == b.id }
-                                                            val moved = dragStartIndex >= 0 && finalIdx >= 0 && finalIdx != dragStartIndex
-                                                            if (moved) {
-                                                                val adapted = interpolateMovedScheduleBlock(currentBlocks, b.id)
-                                                                localBlocks = adapted
-                                                                currentOnReorder(adapted)
-                                                            }
-                                                            draggedId = null
-                                                            dragStartIndex = -1
-                                                            dragOffsetY = 0f
-                                                        },
-                                                        onDragCancel = {
-                                                            localBlocks = blocks
-                                                            draggedId = null
-                                                            dragStartIndex = -1
-                                                            dragOffsetY = 0f
-                                                        },
-                                                    )
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Lucide.GripVertical,
-                                                contentDescription = "Reorder",
-                                                tint = KenjiColors.Muted,
-                                                modifier = Modifier.size(15.dp),
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .width(4.dp)
-                                                .height(28.dp)
-                                                .clip(CircleShape)
-                                                .background(if (b.isEnabled) accentColor else KenjiColors.Muted.copy(alpha = 0.4f)),
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                                        ) {
-                                            Text(
-                                                text = "${b.startTimeIst} · ${b.targetMin}m",
-                                                style = KenjiTabularCounter.copy(
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Normal,
-                                                    color = KenjiColors.Secondary,
-                                                ),
-                                            )
-                                            Text(
-                                                text = b.title,
-                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                    color = if (b.isEnabled) KenjiColors.Primary else KenjiColors.Muted,
-                                                    fontWeight = FontWeight.Medium,
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        KenjiSwitch(
-                                            checked = b.isEnabled,
-                                            onCheckedChange = { onToggleBlock(b.id, it) },
+                                        Icon(
+                                            imageVector = Lucide.GripVertical,
+                                            contentDescription = "Reorder",
+                                            tint = KenjiColors.Muted,
+                                            modifier = Modifier.size(16.dp),
                                         )
                                     }
+                                    Box(
+                                        modifier = Modifier
+                                            .width(4.dp)
+                                            .height(28.dp)
+                                            .clip(CircleShape)
+                                            .background(if (b.isEnabled) accentColor else KenjiColors.Muted.copy(alpha = 0.4f)),
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = "${b.startTimeIst} · ${b.targetMin}m",
+                                            style = KenjiTabularCounter.copy(
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Normal,
+                                                color = KenjiColors.Secondary,
+                                            ),
+                                        )
+                                        Text(
+                                            text = b.title,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                color = if (b.isEnabled) KenjiColors.Primary else KenjiColors.Muted,
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    KenjiSwitch(
+                                        checked = b.isEnabled,
+                                        onCheckedChange = { onToggleBlock(b.id, it) },
+                                    )
                                 }
                             }
                         }
@@ -3690,7 +3935,6 @@ private fun ScheduleEditorSheetContent(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
     }
 }
 
@@ -3707,6 +3951,26 @@ private fun <T> PillPopupDropdown(
     contentColor: Color = KenjiColors.OnPrimary,
     borderColor: Color = Color.Transparent,
     shape: RoundedCornerShape = RoundedCornerShape(22.dp),
+    menuContainerColor: Color = when (containerColor) {
+        KenjiColors.Sage -> KenjiColors.SageSurface
+        KenjiColors.TerracottaSurface -> KenjiColors.TerracottaSurface
+        else -> KenjiColors.SurfaceElevated
+    },
+    menuBorderColor: Color = when {
+        borderColor != Color.Transparent -> borderColor
+        containerColor == KenjiColors.Sage -> KenjiColors.SageRim
+        else -> KenjiColors.HairlineTop
+    },
+    menuAccentColor: Color = when (containerColor) {
+        KenjiColors.TerracottaSurface -> KenjiColors.Terracotta
+        else -> KenjiColors.Sage
+    },
+    menuSelectedBgColor: Color = when (containerColor) {
+        KenjiColors.TerracottaSurface -> KenjiColors.Terracotta.copy(alpha = 0.16f)
+        else -> KenjiColors.Sage.copy(alpha = 0.16f)
+    },
+    menuShape: RoundedCornerShape = RoundedCornerShape(18.dp),
+    compact: Boolean = false,
     pillModifier: Modifier = Modifier,
     modifier: Modifier = Modifier,
 ) {
@@ -3714,7 +3978,19 @@ private fun <T> PillPopupDropdown(
     var triggerWidthPx by remember { mutableIntStateOf(0) }
     var triggerHeightPx by remember { mutableIntStateOf(0) }
     val gapPx = with(density) { 6.dp.roundToPx() }
-    val dropdownWidthDp = with(density) { triggerWidthPx.coerceAtLeast(180).toDp() }
+    val minWidthPx = with(density) { 160.dp.roundToPx() }
+    val dropdownWidthDp = with(density) { triggerWidthPx.coerceAtLeast(minWidthPx).toDp() }
+
+    val dropdownProgress = remember { Animatable(if (expanded) 1f else 0f) }
+    val showPopup by remember {
+        derivedStateOf { expanded || dropdownProgress.value > 0.01f }
+    }
+    LaunchedEffect(expanded) {
+        dropdownProgress.animateTo(
+            targetValue = if (expanded) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.84f, stiffness = 360f),
+        )
+    }
 
     Box(modifier = modifier) {
         Row(
@@ -3733,11 +4009,14 @@ private fun <T> PillPopupDropdown(
                     },
                 )
                 .liquidPress { onExpandedChange(!expanded) }
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = if (compact) 9.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 2.dp),
+            ) {
                 if (!kicker.isNullOrBlank()) {
                     Text(
                         text = kicker,
@@ -3756,24 +4035,37 @@ private fun <T> PillPopupDropdown(
                     Text(
                         text = label(selected),
                         fontFamily = if (!kicker.isNullOrBlank()) KenjiSerif else MaterialTheme.typography.titleMedium.fontFamily,
-                        fontSize = if (!kicker.isNullOrBlank()) 24.sp else 15.sp,
-                        lineHeight = if (!kicker.isNullOrBlank()) 28.sp else 20.sp,
+                        fontSize = when {
+                            kicker.isNullOrBlank() -> 15.sp
+                            compact -> 20.sp
+                            else -> 24.sp
+                        },
+                        lineHeight = when {
+                            kicker.isNullOrBlank() -> 20.sp
+                            compact -> 24.sp
+                            else -> 28.sp
+                        },
                         color = contentColor,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     Icon(
                         imageVector = Lucide.ChevronDown,
                         contentDescription = null,
                         tint = contentColor,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer {
+                                rotationZ = 180f * dropdownProgress.value.coerceIn(0f, 1f)
+                            },
                     )
                 }
             }
         }
 
-        if (expanded) {
+        if (showPopup) {
             Popup(
                 alignment = Alignment.TopStart,
                 offset = IntOffset(0, triggerHeightPx + gapPx),
@@ -3783,29 +4075,38 @@ private fun <T> PillPopupDropdown(
                 Column(
                     modifier = Modifier
                         .width(dropdownWidthDp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(KenjiColors.SurfaceElevated)
-                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(16.dp)),
+                        .graphicsLayer {
+                            val p = dropdownProgress.value.coerceIn(0f, 1f)
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                            scaleY = 0.86f + 0.14f * p
+                            scaleX = 0.96f + 0.04f * p
+                            alpha = p
+                            translationY = (1f - p) * (-6).dp.toPx()
+                        }
+                        .shadow(10.dp, menuShape)
+                        .clip(menuShape)
+                        .background(menuContainerColor)
+                        .border(1.dp, menuBorderColor, menuShape),
                 ) {
                     options.forEachIndexed { idx, opt ->
                         val isSelected = opt == selected
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 44.dp)
-                                .background(if (isSelected) KenjiColors.SageSurface else Color.Transparent)
+                                .heightIn(min = 42.dp)
+                                .background(if (isSelected) menuSelectedBgColor else Color.Transparent)
                                 .clickable {
                                     onSelect(opt)
                                     onExpandedChange(false)
                                 }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
                                 text = label(opt),
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = if (isSelected) KenjiColors.Sage else KenjiColors.Primary,
+                                    color = if (isSelected) menuAccentColor else KenjiColors.Primary,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                 ),
                                 maxLines = 1,
@@ -3816,13 +4117,18 @@ private fun <T> PillPopupDropdown(
                                 Icon(
                                     imageVector = Lucide.Check,
                                     contentDescription = "Selected",
-                                    tint = KenjiColors.Sage,
+                                    tint = menuAccentColor,
                                     modifier = Modifier.size(14.dp),
                                 )
                             }
                         }
                         if (idx < options.lastIndex) {
-                            KenjiHairlineDivider()
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(menuBorderColor.copy(alpha = 0.45f)),
+                            )
                         }
                     }
                 }
@@ -3844,12 +4150,12 @@ private fun StudyDurationTileGrid(
     }
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         for (row in 0 until 3) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 for (col in 0 until 8) {
                     val idx = row * 8 + col
@@ -3857,7 +4163,7 @@ private fun StudyDurationTileGrid(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(28.dp)
+                            .height(24.dp)
                             .clip(tileShape)
                             .background(if (isActive) KenjiColors.Sage else KenjiColors.SurfaceInset)
                             .border(
@@ -4018,10 +4324,8 @@ private fun QuickLogSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TodaySheetTopHeader(
             title = "Log session",
@@ -4062,7 +4366,7 @@ private fun QuickLogSheetContent(
                 }
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     PillPopupDropdown(
                         expanded = showSubjectMenu,
@@ -4078,6 +4382,11 @@ private fun QuickLogSheetContent(
                         containerColor = KenjiColors.Sage,
                         contentColor = KenjiColors.OnPrimary,
                         shape = subjectShape,
+                        menuContainerColor = KenjiColors.SageSurface,
+                        menuBorderColor = KenjiColors.SageRim,
+                        menuAccentColor = KenjiColors.Sage,
+                        menuShape = RoundedCornerShape(18.dp),
+                        compact = true,
                         pillModifier = Modifier.fillMaxWidth(0.88f),
                     )
                     Box(
@@ -4099,6 +4408,11 @@ private fun QuickLogSheetContent(
                             contentColor = KenjiColors.Primary,
                             borderColor = KenjiColors.TerracottaRim,
                             shape = methodShape,
+                            menuContainerColor = KenjiColors.TerracottaSurface,
+                            menuBorderColor = KenjiColors.TerracottaRim,
+                            menuAccentColor = KenjiColors.Terracotta,
+                            menuShape = RoundedCornerShape(18.dp),
+                            compact = true,
                             pillModifier = Modifier.fillMaxWidth(0.88f),
                         )
                     }
@@ -4106,21 +4420,28 @@ private fun QuickLogSheetContent(
             }
 
             Pillar.LANGUAGE -> {
-                Box(
+                val langSubtitle = when (selectedLangKey) {
+                    "anki" -> "SRS cards & recall"
+                    "immersion" -> "Active listening"
+                    "reading" -> "Native reading"
+                    "output" -> "Speaking & writing"
+                    else -> "Custom session"
+                }
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(152.dp),
-                    contentAlignment = Alignment.Center,
+                        .height(112.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StackedAnkiCardsGraphic(
-                        glyph = if (isJp) "あ" else "한",
-                        isCompleted = false,
-                        modifier = Modifier.size(width = 144.dp, height = 140.dp),
+                    LanguageActivityGraphic(
+                        activityKey = selectedLangKey,
+                        isJp = isJp,
+                        modifier = Modifier.size(104.dp),
                     )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 6.dp, bottom = 6.dp),
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         PillPopupDropdown(
                             expanded = showActivityMenu,
@@ -4131,7 +4452,18 @@ private fun QuickLogSheetContent(
                             onSelect = { selectedLangKey = it.key },
                             containerColor = KenjiColors.Primary,
                             contentColor = KenjiColors.OnPrimary,
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            menuShape = RoundedCornerShape(18.dp),
+                            pillModifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = "${if (isJp) "Japanese" else "Korean"} · $langSubtitle",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = KenjiColors.Secondary,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 4.dp),
                         )
                     }
                 }
@@ -4163,6 +4495,7 @@ private fun QuickLogSheetContent(
                 onValueChange = { customLabel = it },
                 label = if (pillar == Pillar.CBSE) "Custom Activity" else "Custom Label",
                 placeholder = "e.g. Sample Paper Check",
+                openInPopup = true,
             )
         }
 
@@ -4182,8 +4515,8 @@ private fun QuickLogSheetContent(
             Text(
                 text = "${durationMin}m",
                 style = KenjiTabular.copy(
-                    fontSize = 34.sp,
-                    lineHeight = 36.sp,
+                    fontSize = 28.sp,
+                    lineHeight = 30.sp,
                     fontWeight = FontWeight.Bold,
                     color = KenjiColors.Primary,
                 ),
@@ -4202,35 +4535,37 @@ private fun QuickLogSheetContent(
             )
         }
 
-        // Quick duration preset pills matching mockup
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(15, 25, 45, 60, 80).forEach { presetMin ->
-                val isSel = durationMin == presetMin
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (isSel) KenjiColors.SageSurface else KenjiColors.SurfaceInset)
-                        .border(
-                            1.dp,
-                            if (isSel) KenjiColors.Sage else KenjiColors.HairlineSubtle,
-                            RoundedCornerShape(14.dp),
+        // Quick duration preset pills (omitted on Others tab so user picks directly via tiles)
+        if (pillar != Pillar.OTHER) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(15, 25, 45, 60, 80).forEach { presetMin ->
+                    val isSel = durationMin == presetMin
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isSel) KenjiColors.SageSurface else KenjiColors.SurfaceInset)
+                            .border(
+                                1.dp,
+                                if (isSel) KenjiColors.Sage else KenjiColors.HairlineSubtle,
+                                RoundedCornerShape(12.dp),
+                            )
+                            .liquidPress { durationMin = presetMin },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "${presetMin}m",
+                            style = KenjiTabularCounter.copy(
+                                fontSize = 13.sp,
+                                color = if (isSel) KenjiColors.Primary else KenjiColors.Secondary,
+                                fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
                         )
-                        .liquidPress { durationMin = presetMin },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "${presetMin}m",
-                        style = KenjiTabularCounter.copy(
-                            fontSize = 13.sp,
-                            color = if (isSel) KenjiColors.Primary else KenjiColors.Secondary,
-                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
-                        ),
-                    )
+                    }
                 }
             }
         }
@@ -4238,6 +4573,7 @@ private fun QuickLogSheetContent(
         TodayDayModeRow(
             selected = selectedModeTag,
             onSelect = { selectedModeTag = it },
+            tileHeight = 46.dp,
         )
 
         LogTimingSelector(
@@ -4247,8 +4583,14 @@ private fun QuickLogSheetContent(
 
         AnimatedVisibility(
             visible = logSource == LogSource.CUSTOM_TIME,
-            enter = fadeIn(tween(150)) + expandVertically(animationSpec = KenjiMotion.SmoothSizeSpring),
-            exit = fadeOut(tween(120)) + shrinkVertically(animationSpec = KenjiMotion.SmoothSizeSpring),
+            enter = fadeIn(tween(180)) + expandVertically(
+                animationSpec = KenjiMotion.SmoothSizeSpring,
+                expandFrom = Alignment.Bottom,
+            ),
+            exit = fadeOut(tween(140)) + shrinkVertically(
+                animationSpec = KenjiMotion.SmoothSizeSpring,
+                shrinkTowards = Alignment.Bottom,
+            ),
         ) {
             TodayTimeStepperCard(
                 timeIst = customTimeIst,
@@ -4363,10 +4705,8 @@ private fun AnkiConfirmSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TodaySheetTopHeader(
             title = "Confirm Anki",
@@ -4524,8 +4864,6 @@ private fun BacklogMakeupSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .imePadding()
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -4787,8 +5125,14 @@ private fun BacklogMakeupSheetContent(
 
             AnimatedVisibility(
                 visible = logSource == LogSource.CUSTOM_TIME,
-                enter = fadeIn(tween(150)) + expandVertically(animationSpec = KenjiMotion.SmoothSizeSpring),
-                exit = fadeOut(tween(120)) + shrinkVertically(animationSpec = KenjiMotion.SmoothSizeSpring),
+                enter = fadeIn(tween(180)) + expandVertically(
+                    expandFrom = Alignment.Bottom,
+                    animationSpec = KenjiMotion.SmoothSizeSpring,
+                ),
+                exit = fadeOut(tween(140)) + shrinkVertically(
+                    shrinkTowards = Alignment.Bottom,
+                    animationSpec = KenjiMotion.SmoothSizeSpring,
+                ),
             ) {
                 TodayTimeStepperCard(
                     timeIst = customTimeIst,
@@ -4875,7 +5219,7 @@ private fun TodayLoggedTimelineSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .height(580.dp)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -5001,7 +5345,10 @@ private fun TodayLoggedTimelineSheetContent(
 
         AnimatedContent(
             targetState = selectedFilter,
-            transitionSpec = { fadeIn(tween(150)).togetherWith(fadeOut(tween(120))) },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            transitionSpec = { fadeIn(tween(180)).togetherWith(fadeOut(tween(140))) },
             label = "timeline_filter_switch",
         ) { filter ->
             val filteredAnki = if (filter == TimelineFilterTab.ALL || filter == TimelineFilterTab.LANGUAGE) {
@@ -5018,14 +5365,17 @@ private fun TodayLoggedTimelineSheetContent(
             val hasAny = filteredSessions.isNotEmpty() || filteredAnki.isNotEmpty()
 
             if (!hasAny) {
-                Text(
-                    text = "No sessions logged in ${filter.label.lowercase(Locale.ENGLISH)}.",
-                    style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 20.dp),
-                )
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "No sessions logged in ${filter.label.lowercase(Locale.ENGLISH)}.",
+                        style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
             } else {
                 val deckShapeA = remember {
                     RoundedCornerShape(topStart = 28.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 28.dp)
@@ -5036,8 +5386,18 @@ private fun TodayLoggedTimelineSheetContent(
                 val deckShapeC = remember {
                     RoundedCornerShape(topStart = 14.dp, topEnd = 24.dp, bottomEnd = 40.dp, bottomStart = 40.dp)
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    filteredAnki.forEachIndexed { idx, snap ->
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                ) {
+                    itemsIndexed(
+                        items = filteredAnki,
+                        key = { idx, snap -> "anki_${idx}_${snap.deckName}" },
+                        contentType = { _, _ -> "logged_anki" },
+                    ) { idx, snap ->
                         val displayDeck = AnkiDeckMapper.toDisplayName(snap.deckName)
                         val ankiMin = (snap.durationSec / 60).coerceAtLeast(if (snap.reviewCount > 0) 1 else 0)
                         val cardShape = when (idx % 3) {
@@ -5096,7 +5456,11 @@ private fun TodayLoggedTimelineSheetContent(
                             }
                         }
                     }
-                    filteredSessions.forEach { s ->
+                    items(
+                        items = filteredSessions,
+                        key = { s -> "sess_${s.id}" },
+                        contentType = { "logged_session" },
+                    ) { s ->
                         val title = when {
                             !s.customLabel.isNullOrBlank() -> s.customLabel
                             s.subjectId != null -> "${KenjiFormatters.shortSubjectName(s.subjectId)} · ${s.mode.lowercase().replaceFirstChar { it.uppercase() }}"

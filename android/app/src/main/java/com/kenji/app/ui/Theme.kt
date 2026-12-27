@@ -69,12 +69,12 @@ object KenjiColors {
 object KenjiMotion {
     val PressSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 504f)
     val PillSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 322f)
-    val SheetSpring = spring<Float>(dampingRatio = 0.82f, stiffness = 260f)
-    val ExpandSpring = spring<Float>(dampingRatio = 0.88f, stiffness = 224f)
-    val SmoothSpring = spring<Float>(dampingRatio = 1.00f, stiffness = 158f)
-    val SmoothSizeSpring = spring<IntSize>(dampingRatio = 0.82f, stiffness = 240f)
-    val JellySpring = spring<Float>(dampingRatio = 0.72f, stiffness = 280f)
-    val JellyOffsetSpring = spring<IntOffset>(dampingRatio = 0.78f, stiffness = 250f)
+    val SheetSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 340f)
+    val ExpandSpring = spring<Float>(dampingRatio = 0.88f, stiffness = 280f)
+    val SmoothSpring = spring<Float>(dampingRatio = 1.00f, stiffness = 220f)
+    val SmoothSizeSpring = spring<IntSize>(dampingRatio = 0.86f, stiffness = 300f)
+    val JellySpring = spring<Float>(dampingRatio = 0.78f, stiffness = 340f)
+    val JellyOffsetSpring = spring<IntOffset>(dampingRatio = 0.82f, stiffness = 300f)
 
     // Backward-compatible aliases
     val expressiveSpring = spring<IntSize>(dampingRatio = 0.88f, stiffness = 224f)

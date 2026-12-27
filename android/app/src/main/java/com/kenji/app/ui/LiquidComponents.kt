@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -873,7 +874,7 @@ fun KenjiNoteEditorHost(
         }
         progress.animateTo(
             targetValue = if (visible) 1f else 0f,
-            animationSpec = if (visible) KenjiMotion.JellySpring else KenjiMotion.SheetSpring,
+            animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
         )
         if (!visible) {
             lastRequest = null
@@ -914,7 +915,7 @@ fun KenjiNoteEditorHost(
                 .drawBehind {
                     val p = progress.value.coerceIn(0f, 1f)
                     if (p > 0.001f) {
-                        drawRect(KenjiColors.Backdrop.copy(alpha = 0.62f * p))
+                        drawRect(KenjiColors.Backdrop.copy(alpha = 0.56f * p))
                     }
                 }
                 .clickable(
@@ -923,22 +924,35 @@ fun KenjiNoteEditorHost(
                 ) {
                     portal.close()
                 }
-                .imePadding()
-                .padding(horizontal = 20.dp),
-            contentAlignment = Alignment.Center,
+                .statusBarsPadding()
+                .padding(top = 72.dp, start = 20.dp, end = 20.dp),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            val cardShape = RoundedCornerShape(24.dp)
+            val cardShape = RoundedCornerShape(22.dp)
             val cardInteraction = remember { MutableInteractionSource() }
+            val textStyle: TextStyle = if (req.isMono) {
+                KenjiTypographyMono.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = KenjiColors.Primary,
+                )
+            } else {
+                MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    color = KenjiColors.Primary,
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
                         val p = progress.value.coerceIn(0f, 1f)
-                        val s = 0.90f + 0.10f * p
+                        val s = 0.94f + 0.06f * p
                         scaleX = s
                         scaleY = s
                         alpha = p
-                        translationY = (1f - p) * 24.dp.toPx()
+                        translationY = (1f - p) * 12.dp.toPx()
                     }
                     .clip(cardShape)
                     .background(KenjiColors.SurfaceElevated)
@@ -947,65 +961,15 @@ fun KenjiNoteEditorHost(
                         interactionSource = cardInteraction,
                         indication = null,
                     ) {}
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = req.label.ifBlank { "NOTE" }.uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = KenjiColors.Secondary,
-                            letterSpacing = 0.8.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(KenjiColors.Sage)
-                            .liquidPress { portal.close() }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Done",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = KenjiColors.OnPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                        )
-                    }
-                }
-
-                val textStyle: TextStyle = if (req.isMono) {
-                    KenjiTypographyMono.copy(
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        color = KenjiColors.Primary,
-                    )
-                } else {
-                    MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 15.sp,
-                        lineHeight = 22.sp,
-                        color = KenjiColors.Primary,
-                    )
-                }
-                val inputShape = RoundedCornerShape(16.dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = if (req.singleLine) 52.dp else 128.dp, max = 240.dp)
-                        .clip(inputShape)
+                        .heightIn(min = 120.dp, max = 200.dp)
+                        .clip(RoundedCornerShape(16.dp))
                         .background(KenjiColors.SurfaceInset)
-                        .border(1.dp, KenjiColors.SageRim.copy(alpha = 0.7f), inputShape)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     contentAlignment = Alignment.TopStart,
                 ) {
@@ -1030,6 +994,28 @@ fun KenjiNoteEditorHost(
                             .fillMaxWidth()
                             .focusRequester(focusRequester),
                     )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .liquidPress { portal.close() }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Done",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                color = KenjiColors.Sage,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -1337,6 +1323,17 @@ fun <T> KenjiDropdown(
     val gapPx = with(density) { 4.dp.roundToPx() }
     val dropdownWidthDp = with(density) { triggerWidthPx.toDp() }
 
+    val dropdownProgress = remember { Animatable(if (expanded) 1f else 0f) }
+    val showPopup by remember {
+        derivedStateOf { expanded || dropdownProgress.value > 0.01f }
+    }
+    LaunchedEffect(expanded) {
+        dropdownProgress.animateTo(
+            targetValue = if (expanded) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.84f, stiffness = 360f),
+        )
+    }
+
     Box(modifier = modifier) {
         Row(
             modifier = Modifier
@@ -1367,39 +1364,35 @@ fun <T> KenjiDropdown(
             Text(
                 text = "▾",
                 style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
+                modifier = Modifier.graphicsLayer {
+                    rotationZ = 180f * dropdownProgress.value.coerceIn(0f, 1f)
+                },
             )
         }
 
-        if (expanded) {
+        if (showPopup) {
             Popup(
                 alignment = Alignment.TopStart,
                 offset = IntOffset(0, triggerHeightPx + gapPx),
                 properties = PopupProperties(focusable = true),
                 onDismissRequest = { onExpandedChange(false) },
             ) {
-                val visibleState = remember {
-                    MutableTransitionState(false).apply { targetState = true }
-                }
-                AnimatedVisibility(
-                    visibleState = visibleState,
-                    enter = fadeIn(tween(150)) + expandVertically(
-                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 280f),
-                        expandFrom = Alignment.Top,
-                    ),
-                    exit = fadeOut(tween(120)) + shrinkVertically(
-                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 280f),
-                        shrinkTowards = Alignment.Top,
-                    ),
+                Column(
+                    modifier = Modifier
+                        .then(if (triggerWidthPx > 0) Modifier.width(dropdownWidthDp) else Modifier)
+                        .graphicsLayer {
+                            val p = dropdownProgress.value.coerceIn(0f, 1f)
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                            scaleY = 0.86f + 0.14f * p
+                            scaleX = 0.96f + 0.04f * p
+                            alpha = p
+                            translationY = (1f - p) * (-6).dp.toPx()
+                        }
+                        .shadow(8.dp, RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(KenjiColors.SurfaceElevated)
+                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(16.dp)),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .then(if (triggerWidthPx > 0) Modifier.width(dropdownWidthDp) else Modifier)
-                            .graphicsLayer { transformOrigin = TransformOrigin(0.5f, 0f) }
-                            .shadow(8.dp, RoundedCornerShape(16.dp))
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(KenjiColors.SurfaceElevated)
-                            .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(16.dp)),
-                    ) {
                         options.forEachIndexed { idx, opt ->
                             val isSelected = opt == selected
                             Row(
@@ -1439,7 +1432,6 @@ fun <T> KenjiDropdown(
                             }
                         }
                     }
-                }
             }
         }
     }

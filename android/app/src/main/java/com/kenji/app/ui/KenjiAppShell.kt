@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -170,6 +171,14 @@ fun KenjiAppShell(
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val screenPadding = PaddingValues(top = statusBarTop, bottom = navBarBottom + 84.dp)
+    val maxBlurPx = with(LocalDensity.current) { 14.dp.toPx() }
+    val cachedSheetBlur = remember(maxBlurPx) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            BlurEffect(maxBlurPx, maxBlurPx, TileMode.Clamp)
+        } else {
+            null
+        }
+    }
 
     CompositionLocalProvider(
         LocalSheetPortal provides sheetPortal,
@@ -186,7 +195,7 @@ fun KenjiAppShell(
                     .fillMaxSize()
                     .graphicsLayer {
                         val p = maxOf(sheetPortal.maxProgress, noteEditorPortal.blurProgress).coerceIn(0f, 1f)
-                        val s = 1f - (0.065f * p)
+                        val s = 1f - (0.055f * p)
                         scaleX = s
                         scaleY = s
                         val corner = 16.dp.toPx() * p
@@ -197,12 +206,7 @@ fun KenjiAppShell(
                             shape = RectangleShape
                             clip = false
                         }
-                        renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && p > 0.005f) {
-                            val radiusPx = (18.dp.toPx() * p).coerceAtLeast(0.5f)
-                            BlurEffect(radiusPx, radiusPx, TileMode.Clamp)
-                        } else {
-                            null
-                        }
+                        renderEffect = if (p > 0.08f) cachedSheetBlur else null
                     }
                     .background(KenjiColors.Canvas)
             ) {
@@ -350,15 +354,10 @@ fun KenjiAppShell(
                 portal = sheetPortal,
                 modifier = Modifier.graphicsLayer {
                     val np = noteEditorPortal.blurProgress.coerceIn(0f, 1f)
-                    val s = 1f - (0.03f * np)
+                    val s = 1f - (0.025f * np)
                     scaleX = s
                     scaleY = s
-                    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && np > 0.005f) {
-                        val radiusPx = (16.dp.toPx() * np).coerceAtLeast(0.5f)
-                        BlurEffect(radiusPx, radiusPx, TileMode.Clamp)
-                    } else {
-                        null
-                    }
+                    renderEffect = if (np > 0.08f) cachedSheetBlur else null
                 },
             )
 
