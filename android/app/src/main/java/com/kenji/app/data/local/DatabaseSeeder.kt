@@ -88,7 +88,7 @@ object DatabaseSeeder {
             SeedBlock("sched_morning_anki", "MORNING", "07:00", "Morning Korean Anki", "LANGUAGE", "ANKI", 12, "ALL", 10),
             SeedBlock("sched_walks_audio", "MORNING", "08:30", "Walks / Commute Audio", "LANGUAGE", "IMMERSION", 55, "ALL", 20),
             SeedBlock("sched_wknd_am", "MORNING", "09:30", "Weekend Grammar & CI (AM)", "LANGUAGE", "IMMERSION", 45, "WEEKEND", 25),
-            SeedBlock("sched_midday_cbse", "MIDDAY", "11:00", "CBSE Core (Pen > Screen)", "CBSE", "SOLVE_PEN", 80, "ALL", 30),
+            SeedBlock("sched_midday_cbse", "MIDDAY", "11:00", "CBSE Core", "CBSE", "SOLVE_PEN", 80, "ALL", 30),
             SeedBlock("sched_lunch_reading", "MIDDAY", "13:30", "Lunch Audio-First Reading", "LANGUAGE", "READING", 20, "WEEKDAY", 40),
             SeedBlock("sched_evening_pc", "EVENING", "17:30", "Evening PC Immersion", "LANGUAGE", "IMMERSION", 30, "WEEKDAY", 50),
             SeedBlock("sched_wknd_pm", "EVENING", "17:30", "Weekend Mined Cards & CI (PM)", "LANGUAGE", "OUTPUT", 50, "WEEKEND", 55),

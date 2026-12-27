@@ -522,8 +522,7 @@ object TodaySchedulePlanner {
     private fun modeMicroHint(dayMode: DayMode, tier: ScheduleTier, targets: DailyTargets): String = when (dayMode) {
         DayMode.NORMAL -> {
             val cbseMin = targets.cbseTargetSec / 60
-            val tierTag = if (tier == ScheduleTier.TIER_1_JOB_CBSE) "Tier 1" else "Tier 2"
-            "Balanced · ${cbseMin}m CBSE + Language ($tierTag)"
+            "Balanced · ${cbseMin}m CBSE + Language"
         }
         DayMode.CRUNCH -> "Exam Sprint · 100% CBSE, language on hold"
         DayMode.FLOOR -> "Low-energy · 2m Anki protects your day"

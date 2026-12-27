@@ -379,7 +379,8 @@ private fun CaptureErrorSheetContent(
             onValueChange = { note = it },
             label = "Hint / Note (Hidden during blind re-solve)",
             placeholder = "Optional formula or trap note",
-            singleLine = false
+            singleLine = false,
+            openInPopup = true,
         )
 
         LiquidButton(

@@ -1,5 +1,6 @@
 package com.kenji.app.ui
 
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
@@ -53,8 +54,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -135,6 +139,7 @@ fun KenjiAppShell(
     var visitedSettings by rememberSaveable { mutableStateOf(false) }
     var showSettingsDot by remember { mutableStateOf(false) }
     val sheetPortal = rememberSheetPortalState()
+    val noteEditorPortal = rememberNoteEditorPortalState()
 
     val settingsViewModelOrNull: SettingsViewModel? = if (visitedSettings || selectedTab == KenjiTab.SETTINGS) {
         viewModel(factory = KenjiViewModelFactory.settings(container, context))
@@ -167,7 +172,8 @@ fun KenjiAppShell(
     val screenPadding = PaddingValues(top = statusBarTop, bottom = navBarBottom + 84.dp)
 
     CompositionLocalProvider(
-        LocalSheetPortal provides sheetPortal
+        LocalSheetPortal provides sheetPortal,
+        LocalNoteEditorPortal provides noteEditorPortal,
     ) {
         Box(
             modifier = Modifier
@@ -179,7 +185,7 @@ fun KenjiAppShell(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val p = sheetPortal.maxProgress
+                        val p = maxOf(sheetPortal.maxProgress, noteEditorPortal.blurProgress).coerceIn(0f, 1f)
                         val s = 1f - (0.065f * p)
                         scaleX = s
                         scaleY = s
@@ -187,6 +193,15 @@ fun KenjiAppShell(
                         if (corner > 0.5f) {
                             shape = RoundedCornerShape(corner)
                             clip = true
+                        } else {
+                            shape = RectangleShape
+                            clip = false
+                        }
+                        renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && p > 0.005f) {
+                            val radiusPx = (18.dp.toPx() * p).coerceAtLeast(0.5f)
+                            BlurEffect(radiusPx, radiusPx, TileMode.Clamp)
+                        } else {
+                            null
                         }
                     }
                     .background(KenjiColors.Canvas)
@@ -331,7 +346,24 @@ fun KenjiAppShell(
             }
 
             // Layer 2: Generic Sheet Portal above Layer 1 & Floating Dock
-            KenjiSheetHost(portal = sheetPortal)
+            KenjiSheetHost(
+                portal = sheetPortal,
+                modifier = Modifier.graphicsLayer {
+                    val np = noteEditorPortal.blurProgress.coerceIn(0f, 1f)
+                    val s = 1f - (0.03f * np)
+                    scaleX = s
+                    scaleY = s
+                    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && np > 0.005f) {
+                        val radiusPx = (16.dp.toPx() * np).coerceAtLeast(0.5f)
+                        BlurEffect(radiusPx, radiusPx, TileMode.Clamp)
+                    } else {
+                        null
+                    }
+                },
+            )
+
+            // Layer 2.5: Top-level Note Editor Popup above Sheets & Canvas
+            KenjiNoteEditorHost(portal = noteEditorPortal)
 
             // Layer 3: Opening Splash
             if (!splashDone) {

@@ -59,6 +59,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -75,6 +76,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -105,10 +108,13 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -336,6 +342,102 @@ class KenjiNotchedTopRightShape(
                 notchHeight = notchHeight.toPx(),
                 shoulderRadius = shoulderRadius.toPx(),
                 filletRadius = filletRadius.toPx(),
+            ),
+        )
+    }
+}
+
+/**
+ * Builds an asymmetric top-right corner button path whose inner left/bottom walls
+ * maintain a uniform gap against [buildNotchedTopRightPath] and whose top-left and
+ * bottom-right ends flare into concave ears echoing the card's notch shoulders.
+ */
+fun buildScheduleEarButtonPath(
+    size: Size,
+    earWidth: Float,
+    earHeight: Float,
+    topRightRadius: Float,
+    bottomLeftRadius: Float,
+    earTipRadius: Float,
+): Path {
+    val path = Path()
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return path
+
+    val ew = earWidth.coerceIn(0f, w * 0.3f)
+    val eh = earHeight.coerceIn(0f, h * 0.4f)
+    val bodyW = (w - ew).coerceAtLeast(1f)
+    val bodyH = (h - eh).coerceAtLeast(1f)
+    val tr = topRightRadius.coerceIn(0f, minOf(bodyW, bodyH) / 2f)
+    val bl = bottomLeftRadius.coerceIn(0f, minOf(bodyW, bodyH) / 2f)
+    val tip = earTipRadius.coerceIn(0f, minOf(ew, eh) * 0.45f)
+    val flareH = minOf(eh * 1.45f, (bodyH - bl).coerceAtLeast(tip)).coerceAtLeast(tip)
+    val flareW = minOf(ew * 1.45f, (bodyW - tr).coerceAtLeast(tip)).coerceAtLeast(tip)
+
+    path.moveTo(tip, 0f)
+    path.lineTo(w - tr, 0f)
+    if (tr > 0f) {
+        path.arcTo(
+            rect = Rect(w - 2f * tr, 0f, w, 2f * tr),
+            startAngleDegrees = -90f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false,
+        )
+    }
+    path.lineTo(w, h - tip)
+    path.quadraticTo(w, h, w - tip * 0.35f, h - tip * 0.35f)
+    path.cubicTo(
+        w - tip * 0.2f,
+        bodyH + eh * 0.35f,
+        w - flareW * 0.45f,
+        bodyH,
+        w - flareW,
+        bodyH,
+    )
+    path.lineTo(ew + bl, bodyH)
+    if (bl > 0f) {
+        path.arcTo(
+            rect = Rect(ew, bodyH - 2f * bl, ew + 2f * bl, bodyH),
+            startAngleDegrees = 90f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false,
+        )
+    }
+    path.lineTo(ew, flareH)
+    path.cubicTo(
+        ew,
+        flareH * 0.45f,
+        ew * 0.35f,
+        tip * 0.2f,
+        tip * 0.35f,
+        tip * 0.35f,
+    )
+    path.quadraticTo(0f, 0f, tip, 0f)
+    path.close()
+    return path
+}
+
+class ScheduleEarButtonShape(
+    private val earWidth: Dp = 10.dp,
+    private val earHeight: Dp = 10.dp,
+    private val topRightRadius: Dp = 26.dp,
+    private val bottomLeftRadius: Dp = 13.dp,
+    private val earTipRadius: Dp = 2.dp,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline = with(density) {
+        Outline.Generic(
+            buildScheduleEarButtonPath(
+                size = size,
+                earWidth = earWidth.toPx(),
+                earHeight = earHeight.toPx(),
+                topRightRadius = topRightRadius.toPx(),
+                bottomLeftRadius = bottomLeftRadius.toPx(),
+                earTipRadius = earTipRadius.toPx(),
             ),
         )
     }
@@ -695,6 +797,267 @@ fun <T> KenjiSegmentedControl(
     }
 }
 
+@Stable
+class NoteEditorRequest(
+    val label: String,
+    val placeholder: String,
+    val initialValue: String,
+    val singleLine: Boolean,
+    val isMono: Boolean,
+    val onValueChange: (String) -> Unit,
+)
+
+@Stable
+class NoteEditorPortalState {
+    var activeRequest by mutableStateOf<NoteEditorRequest?>(null)
+        internal set
+    var blurProgress by mutableFloatStateOf(0f)
+        internal set
+
+    fun open(
+        label: String,
+        placeholder: String,
+        initialValue: String,
+        singleLine: Boolean = false,
+        isMono: Boolean = false,
+        onValueChange: (String) -> Unit,
+    ) {
+        activeRequest = NoteEditorRequest(
+            label = label,
+            placeholder = placeholder,
+            initialValue = initialValue,
+            singleLine = singleLine,
+            isMono = isMono,
+            onValueChange = onValueChange,
+        )
+    }
+
+    fun close() {
+        activeRequest = null
+    }
+}
+
+val LocalNoteEditorPortal = staticCompositionLocalOf<NoteEditorPortalState?> { null }
+
+@Composable
+fun rememberNoteEditorPortalState(): NoteEditorPortalState = remember { NoteEditorPortalState() }
+
+@Composable
+fun KenjiNoteEditorHost(
+    portal: NoteEditorPortalState,
+    modifier: Modifier = Modifier,
+) {
+    val active = portal.activeRequest
+    val visible = active != null
+    var lastRequest by remember { mutableStateOf<NoteEditorRequest?>(null) }
+    if (active != null) {
+        lastRequest = active
+    }
+
+    val progress = remember { Animatable(0f) }
+    val isOverlayActive by remember {
+        derivedStateOf { visible || progress.value > 0.002f }
+    }
+
+    LaunchedEffect(progress) {
+        snapshotFlow { progress.value.coerceIn(0f, 1f) }
+            .collectLatest { p ->
+                portal.blurProgress = p
+            }
+    }
+
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(visible) {
+        if (!visible) {
+            keyboard?.hide()
+        }
+        progress.animateTo(
+            targetValue = if (visible) 1f else 0f,
+            animationSpec = if (visible) KenjiMotion.JellySpring else KenjiMotion.SheetSpring,
+        )
+        if (!visible) {
+            lastRequest = null
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            portal.blurProgress = 0f
+        }
+    }
+
+    BackHandler(enabled = visible) {
+        portal.close()
+    }
+
+    val req = lastRequest
+    if (isOverlayActive && req != null) {
+        val focusRequester = remember { FocusRequester() }
+        var tfv by remember(req) {
+            mutableStateOf(
+                TextFieldValue(
+                    text = req.initialValue,
+                    selection = TextRange(req.initialValue.length),
+                ),
+            )
+        }
+
+        LaunchedEffect(req) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+
+        val dismissInteraction = remember { MutableInteractionSource() }
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val p = progress.value.coerceIn(0f, 1f)
+                    if (p > 0.001f) {
+                        drawRect(KenjiColors.Backdrop.copy(alpha = 0.62f * p))
+                    }
+                }
+                .clickable(
+                    interactionSource = dismissInteraction,
+                    indication = null,
+                ) {
+                    portal.close()
+                }
+                .imePadding()
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val cardShape = RoundedCornerShape(24.dp)
+            val cardInteraction = remember { MutableInteractionSource() }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        val s = 0.90f + 0.10f * p
+                        scaleX = s
+                        scaleY = s
+                        alpha = p
+                        translationY = (1f - p) * 24.dp.toPx()
+                    }
+                    .clip(cardShape)
+                    .background(KenjiColors.SurfaceElevated)
+                    .border(1.dp, KenjiColors.HairlineTop, cardShape)
+                    .clickable(
+                        interactionSource = cardInteraction,
+                        indication = null,
+                    ) {}
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = req.label.ifBlank { "NOTE" }.uppercase(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = KenjiColors.Secondary,
+                            letterSpacing = 0.8.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(KenjiColors.Sage)
+                            .liquidPress { portal.close() }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Done",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = KenjiColors.OnPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                        )
+                    }
+                }
+
+                val textStyle: TextStyle = if (req.isMono) {
+                    KenjiTypographyMono.copy(
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = KenjiColors.Primary,
+                    )
+                } else {
+                    MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp,
+                        color = KenjiColors.Primary,
+                    )
+                }
+                val inputShape = RoundedCornerShape(16.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = if (req.singleLine) 52.dp else 128.dp, max = 240.dp)
+                        .clip(inputShape)
+                        .background(KenjiColors.SurfaceInset)
+                        .border(1.dp, KenjiColors.SageRim.copy(alpha = 0.7f), inputShape)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.TopStart,
+                ) {
+                    if (tfv.text.isEmpty() && req.placeholder.isNotEmpty()) {
+                        Text(
+                            text = req.placeholder,
+                            style = textStyle.copy(color = KenjiColors.Muted),
+                            maxLines = if (req.singleLine) 1 else Int.MAX_VALUE,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = tfv,
+                        onValueChange = { next ->
+                            tfv = next
+                            req.onValueChange(next.text)
+                        },
+                        singleLine = req.singleLine,
+                        textStyle = textStyle,
+                        cursorBrush = SolidColor(KenjiColors.Sage),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun KenjiNotePopupField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    placeholder: String = "",
+    singleLine: Boolean = false,
+    isMono: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    KenjiTonalField(
+        value = value,
+        onValueChange = onValueChange,
+        label = label,
+        placeholder = placeholder,
+        singleLine = singleLine,
+        isMono = isMono,
+        openInPopup = true,
+        modifier = modifier,
+    )
+}
+
 @Composable
 fun KenjiTonalField(
     value: String,
@@ -705,8 +1068,11 @@ fun KenjiTonalField(
     isMono: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    openInPopup: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val notePortal = LocalNoteEditorPortal.current
+    val usePopup = openInPopup && notePortal != null
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -731,31 +1097,60 @@ fun KenjiTonalField(
                 color = KenjiColors.Primary,
             )
         }
+        val fieldShape = RoundedCornerShape(14.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(KenjiColors.SurfaceInset, RoundedCornerShape(14.dp))
+                .clip(fieldShape)
+                .background(KenjiColors.SurfaceInset)
+                .then(
+                    if (usePopup) {
+                        Modifier.liquidPress {
+                            notePortal?.open(
+                                label = label,
+                                placeholder = placeholder,
+                                initialValue = value,
+                                singleLine = singleLine,
+                                isMono = isMono,
+                                onValueChange = onValueChange,
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            if (value.isEmpty() && placeholder.isNotEmpty()) {
+            if (usePopup) {
                 Text(
-                    text = placeholder,
-                    style = textStyle.copy(color = KenjiColors.Muted),
-                    maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                    text = value.ifEmpty { placeholder },
+                    style = textStyle.copy(
+                        color = if (value.isEmpty()) KenjiColors.Muted else KenjiColors.Primary,
+                    ),
+                    maxLines = if (singleLine) 1 else 3,
                     overflow = TextOverflow.Ellipsis,
                 )
+            } else {
+                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = textStyle.copy(color = KenjiColors.Muted),
+                        maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = singleLine,
+                    textStyle = textStyle,
+                    cursorBrush = SolidColor(KenjiColors.Primary),
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = singleLine,
-                textStyle = textStyle,
-                cursorBrush = SolidColor(KenjiColors.Primary),
-                keyboardOptions = keyboardOptions,
-                keyboardActions = keyboardActions,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 }
@@ -1118,6 +1513,10 @@ private fun KenjiSheetOverlayContent(
     val scope = rememberCoroutineScope()
     val shellUpdater = LocalSheetProgressUpdater.current
     var sheetHeightPx by remember { mutableFloatStateOf(900f) }
+    var dismissVelocity by remember { mutableFloatStateOf(0f) }
+    val isSheetActive by remember {
+        derivedStateOf { visible || progress.value > 0.002f }
+    }
 
     LaunchedEffect(progress) {
         snapshotFlow { progress.value.coerceIn(0f, 1f) }
@@ -1128,9 +1527,16 @@ private fun KenjiSheetOverlayContent(
     }
 
     LaunchedEffect(visible) {
+        val initialVel = if (!visible) {
+            dismissVelocity.also { dismissVelocity = 0f }
+        } else {
+            dismissVelocity = 0f
+            0f
+        }
         progress.animateTo(
             targetValue = if (visible) 1f else 0f,
             animationSpec = KenjiMotion.SheetSpring,
+            initialVelocity = initialVel,
         )
     }
 
@@ -1145,8 +1551,7 @@ private fun KenjiSheetOverlayContent(
         onDismiss()
     }
 
-    if (visible || progress.value > 0.002f) {
-        val p = progress.value.coerceIn(0f, 1f)
+    if (isSheetActive) {
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.BottomCenter,
@@ -1155,7 +1560,12 @@ private fun KenjiSheetOverlayContent(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f * p))
+                    .drawBehind {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        if (p > 0.001f) {
+                            drawRect(KenjiColors.Backdrop.copy(alpha = 0.58f * p))
+                        }
+                    }
                     .clickable(
                         interactionSource = scrimInteraction,
                         indication = null,
@@ -1179,17 +1589,26 @@ private fun KenjiSheetOverlayContent(
                         }
                     }
                     .graphicsLayer {
+                        val p = progress.value.coerceIn(0f, 1f)
                         translationY = (1f - p) * sheetHeightPx
+                        alpha = (p * 4f).coerceIn(0f, 1f)
                     }
                     .draggable(
                         state = dragState,
                         orientation = Orientation.Vertical,
                         onDragStopped = { velocity ->
+                            val height = sheetHeightPx.coerceAtLeast(300f)
+                            val normalizedVelocity = (-velocity / height).coerceIn(-8f, 8f)
                             if (progress.value < 0.68f || velocity > 900f) {
+                                dismissVelocity = normalizedVelocity
                                 onDismiss()
                             } else {
                                 scope.launch {
-                                    progress.animateTo(1f, KenjiMotion.SheetSpring)
+                                    progress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = KenjiMotion.SheetSpring,
+                                        initialVelocity = normalizedVelocity,
+                                    )
                                 }
                             }
                         },
