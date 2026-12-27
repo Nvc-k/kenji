@@ -27,6 +27,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -76,9 +77,14 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -104,8 +110,10 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -133,11 +141,13 @@ class SheetPortalState {
         visible: Boolean,
         onDismiss: () -> Unit,
         onProgressChange: (Float) -> Unit,
+        topRightAction: (@Composable BoxScope.() -> Unit)? = null,
         content: @Composable () -> Unit,
     ) {
         var visible by mutableStateOf(visible)
         var onDismiss by mutableStateOf(onDismiss)
         var onProgressChange by mutableStateOf(onProgressChange)
+        var topRightAction by mutableStateOf(topRightAction)
         var content by mutableStateOf(content)
     }
 
@@ -187,10 +197,237 @@ fun KenjiSheetHost(
                         shellUpdater(portal.maxProgress)
                         entry.onProgressChange(p)
                     },
+                    topRightAction = entry.topRightAction,
                     content = entry.content,
                 )
             }
         }
+    }
+}
+
+fun buildNotchedTopRightPath(
+    size: Size,
+    topLeftRadius: Float,
+    bottomRadius: Float,
+    notchWidth: Float,
+    notchHeight: Float,
+    shoulderRadius: Float,
+    filletRadius: Float,
+): Path {
+    val path = Path()
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return path
+
+    val nw = notchWidth.coerceIn(0f, w * 0.8f)
+    val nh = notchHeight.coerceIn(0f, h * 0.8f)
+    if (nw <= 0f || nh <= 0f) {
+        val tl = topLeftRadius.coerceIn(0f, minOf(w, h) / 2f)
+        val br = bottomRadius.coerceIn(0f, minOf(w, h) / 2f)
+        path.addRoundRect(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = w,
+                bottom = h,
+                topLeftCornerRadius = CornerRadius(tl, tl),
+                topRightCornerRadius = CornerRadius(tl, tl),
+                bottomRightCornerRadius = CornerRadius(br, br),
+                bottomLeftCornerRadius = CornerRadius(br, br),
+            ),
+        )
+        return path
+    }
+
+    var rs = shoulderRadius.coerceAtLeast(0f)
+    var rf = filletRadius.coerceAtLeast(0f)
+    val maxSum = minOf(nh, nw)
+    if (rs + rf > maxSum && rs + rf > 0f) {
+        val scale = maxSum / (rs + rf)
+        rs *= scale
+        rf *= scale
+    }
+
+    val tl = topLeftRadius.coerceIn(0f, minOf((w - nw - rs).coerceAtLeast(0f), h / 2f))
+    val br = bottomRadius.coerceIn(0f, minOf(w / 2f, (h - nh - rs).coerceAtLeast(0f), h / 2f))
+
+    path.moveTo(tl, 0f)
+    path.lineTo(w - nw - rs, 0f)
+    if (rs > 0f) {
+        path.arcTo(
+            rect = Rect(w - nw - 2f * rs, 0f, w - nw, 2f * rs),
+            startAngleDegrees = -90f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false,
+        )
+    }
+    path.lineTo(w - nw, nh - rf)
+    if (rf > 0f) {
+        path.arcTo(
+            rect = Rect(w - nw, nh - 2f * rf, w - nw + 2f * rf, nh),
+            startAngleDegrees = 180f,
+            sweepAngleDegrees = -90f,
+            forceMoveTo = false,
+        )
+    }
+    path.lineTo(w - rs, nh)
+    if (rs > 0f) {
+        path.arcTo(
+            rect = Rect(w - 2f * rs, nh, w, nh + 2f * rs),
+            startAngleDegrees = -90f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false,
+        )
+    }
+    path.lineTo(w, h - br)
+    if (br > 0f) {
+        path.arcTo(
+            rect = Rect(w - 2f * br, h - 2f * br, w, h),
+            startAngleDegrees = 0f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false,
+        )
+    } else {
+        path.lineTo(w, h)
+    }
+    path.lineTo(br, h)
+    if (br > 0f) {
+        path.arcTo(
+            rect = Rect(0f, h - 2f * br, 2f * br, h),
+            startAngleDegrees = 90f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false,
+        )
+    } else {
+        path.lineTo(0f, h)
+    }
+    path.lineTo(0f, tl)
+    if (tl > 0f) {
+        path.arcTo(
+            rect = Rect(0f, 0f, 2f * tl, 2f * tl),
+            startAngleDegrees = 180f,
+            sweepAngleDegrees = 90f,
+            forceMoveTo = false,
+        )
+    }
+    path.close()
+    return path
+}
+
+class KenjiNotchedTopRightShape(
+    private val topLeftRadius: Dp = 28.dp,
+    private val bottomRadius: Dp = 28.dp,
+    private val notchWidth: Dp = 68.dp,
+    private val notchHeight: Dp = 60.dp,
+    private val shoulderRadius: Dp = 20.dp,
+    private val filletRadius: Dp = 24.dp,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline = with(density) {
+        Outline.Generic(
+            buildNotchedTopRightPath(
+                size = size,
+                topLeftRadius = topLeftRadius.toPx(),
+                bottomRadius = bottomRadius.toPx(),
+                notchWidth = notchWidth.toPx(),
+                notchHeight = notchHeight.toPx(),
+                shoulderRadius = shoulderRadius.toPx(),
+                filletRadius = filletRadius.toPx(),
+            ),
+        )
+    }
+}
+
+fun Modifier.opaqueGlassNotchedCard(
+    topLeftRadius: Dp = 28.dp,
+    bottomRadius: Dp = 28.dp,
+    notchWidth: Dp = 122.dp,
+    notchHeight: Dp = 46.dp,
+    shoulderRadius: Dp = 18.dp,
+    filletRadius: Dp = 20.dp,
+): Modifier = this.drawWithCache {
+    val fillBrush = Brush.verticalGradient(listOf(KenjiColors.SurfaceCardTop, KenjiColors.SurfaceCard))
+    val strokeWidthPx = 0.75.dp.toPx()
+    val rimBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to KenjiColors.HairlineTop,
+            0.28f to Color.Transparent,
+        ),
+        startY = 0f,
+        endY = size.height.coerceAtLeast(1f),
+    )
+    val path = buildNotchedTopRightPath(
+        size = size,
+        topLeftRadius = topLeftRadius.toPx(),
+        bottomRadius = bottomRadius.toPx(),
+        notchWidth = notchWidth.toPx(),
+        notchHeight = notchHeight.toPx(),
+        shoulderRadius = shoulderRadius.toPx(),
+        filletRadius = filletRadius.toPx(),
+    )
+    val stroke = Stroke(width = strokeWidthPx)
+    onDrawBehind {
+        drawPath(path = path, brush = fillBrush)
+        drawPath(path = path, brush = rimBrush, style = stroke)
+    }
+}
+
+fun Modifier.opaqueGlassAsymmetricCard(
+    topStart: Dp,
+    topEnd: Dp,
+    bottomEnd: Dp,
+    bottomStart: Dp,
+): Modifier = this.drawWithCache {
+    val fillBrush = Brush.verticalGradient(listOf(KenjiColors.SurfaceCardTop, KenjiColors.SurfaceCard))
+    val strokeWidthPx = 0.75.dp.toPx()
+    val halfStroke = strokeWidthPx / 2f
+    val rimBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to KenjiColors.HairlineTop,
+            0.28f to Color.Transparent,
+        ),
+        startY = 0f,
+        endY = size.height.coerceAtLeast(1f),
+    )
+    val tl = topStart.toPx()
+    val tr = topEnd.toPx()
+    val br = bottomEnd.toPx()
+    val bl = bottomStart.toPx()
+    val outerPath = Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                topLeftCornerRadius = CornerRadius(tl, tl),
+                topRightCornerRadius = CornerRadius(tr, tr),
+                bottomRightCornerRadius = CornerRadius(br, br),
+                bottomLeftCornerRadius = CornerRadius(bl, bl),
+            ),
+        )
+    }
+    val innerPath = Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = halfStroke,
+                top = halfStroke,
+                right = (size.width - halfStroke).coerceAtLeast(halfStroke),
+                bottom = (size.height - halfStroke).coerceAtLeast(halfStroke),
+                topLeftCornerRadius = CornerRadius((tl - halfStroke).coerceAtLeast(0f), (tl - halfStroke).coerceAtLeast(0f)),
+                topRightCornerRadius = CornerRadius((tr - halfStroke).coerceAtLeast(0f), (tr - halfStroke).coerceAtLeast(0f)),
+                bottomRightCornerRadius = CornerRadius((br - halfStroke).coerceAtLeast(0f), (br - halfStroke).coerceAtLeast(0f)),
+                bottomLeftCornerRadius = CornerRadius((bl - halfStroke).coerceAtLeast(0f), (bl - halfStroke).coerceAtLeast(0f)),
+            ),
+        )
+    }
+    val stroke = Stroke(width = strokeWidthPx)
+    onDrawBehind {
+        drawPath(path = outerPath, brush = fillBrush)
+        drawPath(path = innerPath, brush = rimBrush, style = stroke)
     }
 }
 
@@ -641,6 +878,7 @@ fun KenjiSheetOverlay(
     visible: Boolean,
     onDismiss: () -> Unit,
     onProgressChange: (Float) -> Unit = {},
+    topRightAction: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val portal = LocalSheetPortal.current
@@ -649,6 +887,7 @@ fun KenjiSheetOverlay(
             visible = visible,
             onDismiss = onDismiss,
             onProgressChange = onProgressChange,
+            topRightAction = topRightAction,
             content = content,
         )
         return
@@ -657,15 +896,22 @@ fun KenjiSheetOverlay(
     val entryKey = remember { Any() }
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentOnProgressChange by rememberUpdatedState(onProgressChange)
+    val currentTopRightAction by rememberUpdatedState(topRightAction)
     val currentContent by rememberUpdatedState(content)
+    val hasTopRightAction = topRightAction != null
 
     val entry = remember(entryKey) {
         SheetPortalState.Entry(
             visible = visible,
             onDismiss = { currentOnDismiss() },
             onProgressChange = { p -> currentOnProgressChange(p) },
+            topRightAction = if (hasTopRightAction) { { currentTopRightAction?.invoke(this) } } else null,
             content = { currentContent() },
         )
+    }
+
+    SideEffect {
+        entry.topRightAction = if (hasTopRightAction) { { currentTopRightAction?.invoke(this) } } else null
     }
 
     LaunchedEffect(visible) {
@@ -865,6 +1111,7 @@ private fun KenjiSheetOverlayContent(
     visible: Boolean,
     onDismiss: () -> Unit,
     onProgressChange: (Float) -> Unit = {},
+    topRightAction: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val progress = remember { Animatable(0f) }
@@ -923,7 +1170,7 @@ private fun KenjiSheetOverlayContent(
                 scope.launch { progress.snapTo(next) }
             }
 
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onSizeChanged {
@@ -946,58 +1193,88 @@ private fun KenjiSheetOverlayContent(
                                 }
                             }
                         },
-                    )
-                    .drawWithCache {
-                        val r = 28.dp.toPx()
-                        val strokePx = 0.75.dp.toPx()
-                        val half = strokePx / 2f
-                        val rimBrush = Brush.verticalGradient(
-                            0f to KenjiColors.HairlineTop,
-                            0.18f to Color.Transparent,
-                        )
-                        val stroke = Stroke(width = strokePx)
-                        val innerSize = Size((size.width - strokePx).coerceAtLeast(0f), size.height + r)
-                        val outerSize = Size(size.width, size.height + r)
-                        val outerCr = CornerRadius(r, r)
-                        val innerCr = CornerRadius((r - half).coerceAtLeast(0f), (r - half).coerceAtLeast(0f))
-                        val topLeft = Offset(half, half)
-                        onDrawBehind {
-                            drawRoundRect(
-                                color = KenjiColors.SurfaceElevated,
-                                size = outerSize,
-                                cornerRadius = outerCr,
-                            )
-                            drawRoundRect(
-                                brush = rimBrush,
-                                topLeft = topLeft,
-                                size = innerSize,
-                                cornerRadius = innerCr,
-                                style = stroke,
-                            )
-                        }
-                    }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {}
-                    .navigationBarsPadding()
-                    .imePadding(),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    ),
             ) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(4.dp)
-                        .background(KenjiColors.HairlineTop, CircleShape),
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animateContentSize(animationSpec = KenjiMotion.SmoothSizeSpring),
+                        .drawWithCache {
+                            val r = 28.dp.toPx()
+                            val strokePx = 0.75.dp.toPx()
+                            val half = strokePx / 2f
+                            val rimBrush = Brush.verticalGradient(
+                                0f to KenjiColors.HairlineTop,
+                                0.18f to Color.Transparent,
+                            )
+                            val stroke = Stroke(width = strokePx)
+                            if (topRightAction != null) {
+                                val notchedPath = buildNotchedTopRightPath(
+                                    size = size,
+                                    topLeftRadius = r,
+                                    bottomRadius = 0f,
+                                    notchWidth = 68.dp.toPx(),
+                                    notchHeight = 60.dp.toPx(),
+                                    shoulderRadius = 20.dp.toPx(),
+                                    filletRadius = 24.dp.toPx(),
+                                )
+                                onDrawBehind {
+                                    drawPath(path = notchedPath, color = KenjiColors.SurfaceElevated)
+                                    drawPath(path = notchedPath, brush = rimBrush, style = stroke)
+                                }
+                            } else {
+                                val innerSize = Size((size.width - strokePx).coerceAtLeast(0f), size.height + r)
+                                val outerSize = Size(size.width, size.height + r)
+                                val outerCr = CornerRadius(r, r)
+                                val innerCr = CornerRadius((r - half).coerceAtLeast(0f), (r - half).coerceAtLeast(0f))
+                                val topLeft = Offset(half, half)
+                                onDrawBehind {
+                                    drawRoundRect(
+                                        color = KenjiColors.SurfaceElevated,
+                                        size = outerSize,
+                                        cornerRadius = outerCr,
+                                    )
+                                    drawRoundRect(
+                                        brush = rimBrush,
+                                        topLeft = topLeft,
+                                        size = innerSize,
+                                        cornerRadius = innerCr,
+                                        style = stroke,
+                                    )
+                                }
+                            }
+                        }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {}
+                        .navigationBarsPadding()
+                        .imePadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    content()
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .background(KenjiColors.HairlineTop, CircleShape),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(animationSpec = KenjiMotion.SmoothSizeSpring),
+                    ) {
+                        content()
+                    }
+                }
+
+                if (topRightAction != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 6.dp, end = 10.dp),
+                        content = topRightAction,
+                    )
                 }
             }
         }
