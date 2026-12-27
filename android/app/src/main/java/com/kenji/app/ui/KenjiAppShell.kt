@@ -171,7 +171,7 @@ fun KenjiAppShell(
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val screenPadding = PaddingValues(top = statusBarTop, bottom = navBarBottom + 84.dp)
-    val maxBlurPx = with(LocalDensity.current) { 14.dp.toPx() }
+    val maxBlurPx = with(LocalDensity.current) { 8.dp.toPx() }
     val cachedSheetBlur = remember(maxBlurPx) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             BlurEffect(maxBlurPx, maxBlurPx, TileMode.Clamp)
@@ -206,7 +206,7 @@ fun KenjiAppShell(
                             shape = RectangleShape
                             clip = false
                         }
-                        renderEffect = if (p > 0.08f) cachedSheetBlur else null
+                        renderEffect = if (p > 0.85f && !sheetPortal.isDragging) cachedSheetBlur else null
                     }
                     .background(KenjiColors.Canvas)
             ) {
@@ -357,7 +357,7 @@ fun KenjiAppShell(
                     val s = 1f - (0.025f * np)
                     scaleX = s
                     scaleY = s
-                    renderEffect = if (np > 0.08f) cachedSheetBlur else null
+                    renderEffect = if (np > 0.85f) cachedSheetBlur else null
                 },
             )
 

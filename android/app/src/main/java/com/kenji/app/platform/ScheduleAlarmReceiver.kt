@@ -43,9 +43,13 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        val todayIst = container.clock.todayIst()
+                        // Alarms fire 5 minutes before block.startTimeIst, so a 00:02 block fires at 23:57
+                        // the previous evening. Resolve the target IST date by adding the early offset.
+                        val targetIst = IstDate.fromEpochMs(
+                            container.clock.nowEpochMs() + ScheduleAlarmScheduler.EARLY_OFFSET_MS
+                        )
                         val block = container.database.scheduleBlockDao().getById(blockId)
-                        if (block != null && shouldNotify(container, block, todayIst)) {
+                        if (block != null && shouldNotify(container, block, targetIst)) {
                             postScheduleNotification(context, block)
                         }
                         container.scheduleAlarmScheduler.rescheduleAll()
@@ -126,12 +130,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         todayIst: IstDate
     ): Boolean {
         if (!block.isEnabled || block.deletedAtMs != null) return false
-        val matchesDay = when (block.daysMask.uppercase()) {
-            "WEEKEND" -> todayIst.isWeekend()
-            "WEEKDAY" -> !todayIst.isWeekend()
-            else -> true
-        }
-        if (!matchesDay) return false
+        if (!ScheduleAlarmScheduler.matchesDaysMask(block.daysMask, todayIst)) return false
 
         val dailyState = container.database.dailyStateDao().getByDate(todayIst.iso)
         if (dailyState?.dayMode == DayMode.REST.name) return false
@@ -281,20 +280,20 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
     }
 
     private fun copyForBlock(block: ScheduleBlockEntity): Pair<String, String> = when (block.id) {
-        "sched_morning_anki" -> "Morning Anki · 12m" to
-            "Clear your due cards first."
-        "sched_walks_audio" -> "Walks Audio · 55m" to
-            "Replay audio you already watched."
-        "sched_midday_cbse" -> "CBSE Study · 11:00" to
-            "Time for a quick solve session."
-        "sched_lunch_reading" -> "Lunch Reading · 20m" to
-            "Listen along, then check new words."
-        "sched_evening_pc" -> "Evening Korean · 30m" to
-            "Watch a video and shadow for 5m."
-        "sched_night_anki" -> "Pre-sleep Anki · 21:30" to
-            "Wrap up any leftover cards."
-        else -> "${block.title} · ${block.startTimeIst}" to
-            "${block.targetMin}m block starting now."
+        "sched_morning_anki" -> "Morning Anki in 5m · ${block.startTimeIst}" to
+            "Get ready — clear your due cards first."
+        "sched_walks_audio" -> "Walks Audio in 5m · ${block.startTimeIst}" to
+            "Start setting up — replay audio you already watched."
+        "sched_midday_cbse" -> "CBSE Study in 5m · ${block.startTimeIst}" to
+            "Get ready and set up for a quick solve session."
+        "sched_lunch_reading" -> "Lunch Reading in 5m · ${block.startTimeIst}" to
+            "Get ready — listen along, then check new words."
+        "sched_evening_pc" -> "Evening Korean in 5m · ${block.startTimeIst}" to
+            "Start setting up — watch a video and shadow for 5m."
+        "sched_night_anki" -> "Pre-sleep Anki in 5m · ${block.startTimeIst}" to
+            "Get ready to wrap up any leftover cards."
+        else -> "${block.title} in 5m · ${block.startTimeIst}" to
+            "Get ready and start setting up for ${block.title} (${block.targetMin}m)."
     }
 
     companion object {

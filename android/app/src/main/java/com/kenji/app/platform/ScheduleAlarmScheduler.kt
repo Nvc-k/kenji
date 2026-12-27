@@ -121,37 +121,54 @@ class ScheduleAlarmScheduler(
         block: ScheduleBlockEntity,
         todayIst: IstDate,
         nowMs: Long
-    ): Long? {
-        val parts = block.startTimeIst.trim().split(":")
-        if (parts.size != 2) return null
-        val hour = parts[0].toIntOrNull() ?: return null
-        val minute = parts[1].toIntOrNull() ?: return null
-        val time = runCatching { LocalTime.of(hour, minute) }.getOrNull() ?: return null
-
-        for (dayOffset in 0..7) {
-            val candidateDate = todayIst.plusDays(dayOffset.toLong())
-            if (!matchesDaysMask(block.daysMask, candidateDate)) continue
-            val triggerMs = ZonedDateTime.of(candidateDate.toLocalDate(), time, IstDate.IST_ZONE)
-                .toInstant()
-                .toEpochMilli()
-            if (triggerMs > nowMs) {
-                return triggerMs
-            }
-        }
-        return null
-    }
-
-    private fun matchesDaysMask(daysMask: String, dateIst: IstDate): Boolean = when (daysMask.uppercase()) {
-        "WEEKEND" -> dateIst.isWeekend()
-        "WEEKDAY" -> !dateIst.isWeekend()
-        else -> true
-    }
+    ): Long? = computeNextTriggerMs(
+        startTimeIst = block.startTimeIst,
+        daysMask = block.daysMask,
+        todayIst = todayIst,
+        nowMs = nowMs
+    )
 
     companion object {
         private const val REQUEST_CODE_BASE = 5200
         const val REQUEST_CODE_STREAK_SAVER = 5999
+        const val EARLY_OFFSET_MINUTES = 5L
+        const val EARLY_OFFSET_MS = EARLY_OFFSET_MINUTES * 60_000L
 
         fun requestCodeFor(blockId: String): Int =
             REQUEST_CODE_BASE + (blockId.hashCode() and 0x0FFF)
+
+        internal fun computeNextTriggerMs(
+            startTimeIst: String,
+            daysMask: String,
+            todayIst: IstDate,
+            nowMs: Long,
+            earlyOffsetMs: Long = EARLY_OFFSET_MS
+        ): Long? {
+            val parts = startTimeIst.trim().split(":")
+            if (parts.size != 2) return null
+            val hour = parts[0].toIntOrNull() ?: return null
+            val minute = parts[1].toIntOrNull() ?: return null
+            val time = runCatching { LocalTime.of(hour, minute) }.getOrNull() ?: return null
+
+            for (dayOffset in 0..7) {
+                val candidateDate = todayIst.plusDays(dayOffset.toLong())
+                if (!matchesDaysMask(daysMask, candidateDate)) continue
+                val blockStartMs = ZonedDateTime.of(candidateDate.toLocalDate(), time, IstDate.IST_ZONE)
+                    .toInstant()
+                    .toEpochMilli()
+                val triggerMs = blockStartMs - earlyOffsetMs
+                if (triggerMs > nowMs) {
+                    return triggerMs
+                }
+            }
+            return null
+        }
+
+        internal fun matchesDaysMask(daysMask: String, dateIst: IstDate): Boolean =
+            when (daysMask.uppercase()) {
+                "WEEKEND" -> dateIst.isWeekend()
+                "WEEKDAY" -> !dateIst.isWeekend()
+                else -> true
+            }
     }
 }

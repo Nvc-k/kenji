@@ -69,7 +69,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -381,15 +380,9 @@ fun TodayScreen(
         ) {
             ScheduleEditorSheetContent(
                 blocks = state.scheduleBlocks,
-                waitingCount = state.adaptiveBacklog.remainingWaitingBlocks.size,
                 showForm = showScheduleForm,
                 onShowFormChange = { showScheduleForm = it },
                 newBlockTrigger = scheduleNewBlockTrigger,
-                onOpenWaiting = {
-                    showScheduleSheet = false
-                    showScheduleForm = false
-                    showBacklogSheet = true
-                },
                 onSaveBlock = onSaveScheduleBlock,
                 onToggleBlock = onToggleScheduleBlock,
                 onReorderBlocks = onReorderScheduleBlocks,
@@ -1288,7 +1281,7 @@ private fun TimeAwareHeroCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val ctaShape = RoundedCornerShape(20.dp)
+                val ctaShape = remember { RoundedCornerShape(20.dp) }
                 val primaryLeftLabel = if (isAnki) "Open Anki" else "Start Timer"
                 val onPrimaryLeftClick: () -> Unit = if (isAnki) {
                     {
@@ -2517,6 +2510,7 @@ private fun TodayTimeStepperCard(
     timeIst: String,
     onTimeChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     var editing by remember { mutableStateOf(false) }
     val isValid = IstDate.isValidHhMm(timeIst)
@@ -2525,6 +2519,9 @@ private fun TodayTimeStepperCard(
     val stepperShape = remember {
         RoundedCornerShape(topStart = 14.dp, topEnd = 36.dp, bottomEnd = 14.dp, bottomStart = 36.dp)
     }
+    val buttonSize = if (compact) 38.dp else 48.dp
+    val timeFontSize = if (compact) 24.sp else 32.sp
+    val timeLineHeight = if (compact) 28.sp else 36.sp
 
     Column(
         modifier = modifier
@@ -2536,8 +2533,11 @@ private fun TodayTimeStepperCard(
                 if (isValid) KenjiColors.HairlineSubtle else KenjiColors.TerracottaRim,
                 stepperShape,
             )
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(
+                horizontal = if (compact) 14.dp else 16.dp,
+                vertical = if (compact) 8.dp else 14.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2546,7 +2546,7 @@ private fun TodayTimeStepperCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(buttonSize)
                     .clip(CircleShape)
                     .background(KenjiColors.SurfaceElevated)
                     .border(1.dp, KenjiColors.HairlineTop, CircleShape)
@@ -2561,13 +2561,13 @@ private fun TodayTimeStepperCard(
                     imageVector = Lucide.Minus,
                     contentDescription = "Minus 15 minutes",
                     tint = KenjiColors.Primary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(if (compact) 16.dp else 18.dp),
                 )
             }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 2.dp),
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { editing = !editing }
@@ -2576,6 +2576,7 @@ private fun TodayTimeStepperCard(
                 Text(
                     text = "TIME",
                     style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = if (compact) 10.sp else 11.sp,
                         color = if (isValid) KenjiColors.Muted else KenjiColors.Terracotta,
                         letterSpacing = 1.sp,
                     ),
@@ -2590,20 +2591,20 @@ private fun TodayTimeStepperCard(
                         singleLine = true,
                         textStyle = MaterialTheme.typography.headlineMedium.copy(
                             fontFamily = KenjiSerif,
-                            fontSize = 32.sp,
-                            lineHeight = 36.sp,
+                            fontSize = timeFontSize,
+                            lineHeight = timeLineHeight,
                             color = KenjiColors.Primary,
                             textAlign = TextAlign.Center,
                         ),
                         cursorBrush = SolidColor(KenjiColors.Sage),
-                        modifier = Modifier.width(104.dp),
+                        modifier = Modifier.width(if (compact) 88.dp else 104.dp),
                     )
                 } else {
                     Text(
                         text = timeIst,
                         fontFamily = KenjiSerif,
-                        fontSize = 32.sp,
-                        lineHeight = 36.sp,
+                        fontSize = timeFontSize,
+                        lineHeight = timeLineHeight,
                         color = KenjiColors.Primary,
                     )
                 }
@@ -2611,7 +2612,7 @@ private fun TodayTimeStepperCard(
 
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(buttonSize)
                     .clip(CircleShape)
                     .background(KenjiColors.SurfaceElevated)
                     .border(1.dp, KenjiColors.HairlineTop, CircleShape)
@@ -2626,7 +2627,7 @@ private fun TodayTimeStepperCard(
                     imageVector = Lucide.Plus,
                     contentDescription = "Plus 15 minutes",
                     tint = KenjiColors.Primary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(if (compact) 16.dp else 18.dp),
                 )
             }
         }
@@ -2799,12 +2800,14 @@ private fun StreakSheetContent(
                 animationSpec = tween(260, easing = FastOutSlowInEasing),
                 label = "streak_current_accent",
             )
-            val leftShape = RoundedCornerShape(
-                topStart = 44.dp,
-                topEnd = 18.dp,
-                bottomEnd = 22.dp,
-                bottomStart = 44.dp,
-            )
+            val leftShape = remember {
+                RoundedCornerShape(
+                    topStart = 44.dp,
+                    topEnd = 18.dp,
+                    bottomEnd = 22.dp,
+                    bottomStart = 44.dp,
+                )
+            }
             Column(
                 modifier = Modifier
                     .weight(1.25f)
@@ -2839,12 +2842,14 @@ private fun StreakSheetContent(
                 )
             }
 
-            val rightShape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 44.dp,
-                bottomEnd = 44.dp,
-                bottomStart = 18.dp,
-            )
+            val rightShape = remember {
+                RoundedCornerShape(
+                    topStart = 18.dp,
+                    topEnd = 44.dp,
+                    bottomEnd = 44.dp,
+                    bottomStart = 18.dp,
+                )
+            }
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -3305,11 +3310,9 @@ private enum class BlockRepeatOption(val label: String, val mask: String) {
 @Composable
 private fun ScheduleEditorSheetContent(
     blocks: List<ScheduleBlockEntity>,
-    waitingCount: Int,
     showForm: Boolean,
     onShowFormChange: (Boolean) -> Unit,
     newBlockTrigger: Int,
-    onOpenWaiting: () -> Unit,
     onSaveBlock: (String?, IstWindow, String, String, Pillar, SessionKind, Int, String) -> Unit,
     onToggleBlock: (String, Boolean) -> Unit,
     onReorderBlocks: (List<ScheduleBlockEntity>) -> Unit,
@@ -4150,12 +4153,12 @@ private fun StudyDurationTileGrid(
     }
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         for (row in 0 until 3) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 for (col in 0 until 8) {
                     val idx = row * 8 + col
@@ -4163,7 +4166,7 @@ private fun StudyDurationTileGrid(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(24.dp)
+                            .height(22.dp)
                             .clip(tileShape)
                             .background(if (isActive) KenjiColors.Sage else KenjiColors.SurfaceInset)
                             .border(
@@ -4200,6 +4203,7 @@ private fun LanguageWaveformScrubber(
     val activeColor = KenjiColors.Sage
     val inactiveColor = KenjiColors.SurfaceInset
     var lastSentMin by remember { mutableIntStateOf(durationMin) }
+    val currentOnSelect by rememberUpdatedState(onSelectMinutes)
 
     fun updateFromX(x: Float, width: Float) {
         if (width <= 0f) return
@@ -4209,14 +4213,14 @@ private fun LanguageWaveformScrubber(
         if (mins != lastSentMin) {
             lastSentMin = mins
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onSelectMinutes(mins)
+            currentOnSelect(mins)
         }
     }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(52.dp)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     updateFromX(offset.x, size.width.toFloat())
@@ -4233,10 +4237,11 @@ private fun LanguageWaveformScrubber(
                 val gap = 5.dp.toPx()
                 val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
                 val maxH = size.height
+                val minBarH = 6.dp.toPx()
                 val cr = CornerRadius(barW / 2f, barW / 2f)
                 onDrawBehind {
                     for (i in 0 until count) {
-                        val h = (maxH * barHeights[i]).coerceAtLeast(6.dp.toPx())
+                        val h = (maxH * barHeights[i]).coerceAtLeast(minBarH)
                         val x = i * (barW + gap)
                         val y = (maxH - h) / 2f
                         drawRoundRect(
@@ -4324,8 +4329,8 @@ private fun QuickLogSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         TodaySheetTopHeader(
             title = "Log session",
@@ -4535,45 +4540,10 @@ private fun QuickLogSheetContent(
             )
         }
 
-        // Quick duration preset pills (omitted on Others tab so user picks directly via tiles)
-        if (pillar != Pillar.OTHER) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(15, 25, 45, 60, 80).forEach { presetMin ->
-                    val isSel = durationMin == presetMin
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSel) KenjiColors.SageSurface else KenjiColors.SurfaceInset)
-                            .border(
-                                1.dp,
-                                if (isSel) KenjiColors.Sage else KenjiColors.HairlineSubtle,
-                                RoundedCornerShape(12.dp),
-                            )
-                            .liquidPress { durationMin = presetMin },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "${presetMin}m",
-                            style = KenjiTabularCounter.copy(
-                                fontSize = 13.sp,
-                                color = if (isSel) KenjiColors.Primary else KenjiColors.Secondary,
-                                fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-
         TodayDayModeRow(
             selected = selectedModeTag,
             onSelect = { selectedModeTag = it },
-            tileHeight = 46.dp,
+            tileHeight = 42.dp,
         )
 
         LogTimingSelector(
@@ -4595,6 +4565,7 @@ private fun QuickLogSheetContent(
             TodayTimeStepperCard(
                 timeIst = customTimeIst,
                 onTimeChange = { customTimeIst = it },
+                compact = true,
             )
         }
 
@@ -4603,12 +4574,13 @@ private fun QuickLogSheetContent(
             onValueChange = { noteText = it },
             label = "Note (Optional)",
             placeholder = "Chapter, topic, or context...",
-            singleLine = false,
+            singleLine = true,
             openInPopup = true,
         )
 
         TodaySheetFooter(
             ctaText = "Save ${durationMin}m",
+            dashedWhenDisabled = true,
             onDismiss = onDismiss,
             onCtaClick = {
                 val resolvedKind = currentActivity.kind
@@ -4705,8 +4677,8 @@ private fun AnkiConfirmSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         TodaySheetTopHeader(
             title = "Confirm Anki",
@@ -5351,16 +5323,20 @@ private fun TodayLoggedTimelineSheetContent(
             transitionSpec = { fadeIn(tween(180)).togetherWith(fadeOut(tween(140))) },
             label = "timeline_filter_switch",
         ) { filter ->
-            val filteredAnki = if (filter == TimelineFilterTab.ALL || filter == TimelineFilterTab.LANGUAGE) {
-                activeAnkiSnapshots
-            } else {
-                emptyList()
+            val filteredAnki = remember(filter, activeAnkiSnapshots) {
+                if (filter == TimelineFilterTab.ALL || filter == TimelineFilterTab.LANGUAGE) {
+                    activeAnkiSnapshots
+                } else {
+                    emptyList()
+                }
             }
-            val filteredSessions = when (filter) {
-                TimelineFilterTab.ALL -> sorted
-                TimelineFilterTab.STUDY -> sorted.filter { it.pillar == Pillar.CBSE.name }
-                TimelineFilterTab.LANGUAGE -> sorted.filter { it.pillar == Pillar.LANGUAGE.name }
-                TimelineFilterTab.OTHERS -> sorted.filter { it.pillar == Pillar.OTHER.name }
+            val filteredSessions = remember(filter, sorted) {
+                when (filter) {
+                    TimelineFilterTab.ALL -> sorted
+                    TimelineFilterTab.STUDY -> sorted.filter { it.pillar == Pillar.CBSE.name }
+                    TimelineFilterTab.LANGUAGE -> sorted.filter { it.pillar == Pillar.LANGUAGE.name }
+                    TimelineFilterTab.OTHERS -> sorted.filter { it.pillar == Pillar.OTHER.name }
+                }
             }
             val hasAny = filteredSessions.isNotEmpty() || filteredAnki.isNotEmpty()
 

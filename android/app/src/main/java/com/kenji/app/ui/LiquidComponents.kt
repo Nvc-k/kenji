@@ -115,6 +115,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -159,10 +160,13 @@ class SheetPortalState {
     }
 
     internal val entries = mutableStateMapOf<Any, Entry>()
-    internal val progressMap = mutableStateMapOf<Any, Float>()
+    private val progressMap = HashMap<Any, Float>()
 
-    val maxProgress: Float
-        get() = progressMap.values.maxOrNull() ?: 0f
+    var maxProgress by mutableFloatStateOf(0f)
+        private set
+
+    var isDragging by mutableStateOf(false)
+        internal set
 
     internal fun register(key: Any, entry: Entry) {
         entries[key] = entry
@@ -171,6 +175,7 @@ class SheetPortalState {
     internal fun remove(key: Any) {
         entries.remove(key)
         progressMap.remove(key)
+        recomputeMax()
     }
 
     internal fun updateProgress(key: Any, progress: Float) {
@@ -178,6 +183,17 @@ class SheetPortalState {
             progressMap.remove(key)
         } else {
             progressMap[key] = progress
+        }
+        recomputeMax()
+    }
+
+    private fun recomputeMax() {
+        var max = 0f
+        for (v in progressMap.values) {
+            if (v > max) max = v
+        }
+        if (abs(maxProgress - max) > 0.0005f) {
+            maxProgress = max
         }
     }
 }
@@ -203,6 +219,9 @@ fun KenjiSheetHost(
                         portal.updateProgress(entryKey, p)
                         shellUpdater(portal.maxProgress)
                         entry.onProgressChange(p)
+                    },
+                    onDraggingChange = { dragging ->
+                        portal.isDragging = dragging
                     },
                     topRightAction = entry.topRightAction,
                     content = entry.content,
@@ -928,7 +947,7 @@ fun KenjiNoteEditorHost(
                 .padding(top = 72.dp, start = 20.dp, end = 20.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
-            val cardShape = RoundedCornerShape(22.dp)
+            val fieldShape = RoundedCornerShape(18.dp)
             val cardInteraction = remember { MutableInteractionSource() }
             val textStyle: TextStyle = if (req.isMono) {
                 KenjiTypographyMono.copy(
@@ -943,9 +962,10 @@ fun KenjiNoteEditorHost(
                     color = KenjiColors.Primary,
                 )
             }
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 54.dp, max = 132.dp)
                     .graphicsLayer {
                         val p = progress.value.coerceIn(0f, 1f)
                         val s = 0.94f + 0.06f * p
@@ -954,69 +974,43 @@ fun KenjiNoteEditorHost(
                         alpha = p
                         translationY = (1f - p) * 12.dp.toPx()
                     }
-                    .clip(cardShape)
+                    .clip(fieldShape)
                     .background(KenjiColors.SurfaceElevated)
-                    .border(1.dp, KenjiColors.HairlineTop, cardShape)
+                    .border(0.75.dp, KenjiColors.SageRim.copy(alpha = 0.50f), fieldShape)
                     .clickable(
                         interactionSource = cardInteraction,
                         indication = null,
                     ) {}
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                contentAlignment = Alignment.TopStart,
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 120.dp, max = 200.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(KenjiColors.SurfaceInset)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.TopStart,
-                ) {
-                    if (tfv.text.isEmpty() && req.placeholder.isNotEmpty()) {
-                        Text(
-                            text = req.placeholder,
-                            style = textStyle.copy(color = KenjiColors.Muted),
-                            maxLines = if (req.singleLine) 1 else Int.MAX_VALUE,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    BasicTextField(
-                        value = tfv,
-                        onValueChange = { next ->
-                            tfv = next
-                            req.onValueChange(next.text)
-                        },
-                        singleLine = req.singleLine,
-                        textStyle = textStyle,
-                        cursorBrush = SolidColor(KenjiColors.Sage),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester),
+                if (tfv.text.isEmpty() && req.placeholder.isNotEmpty()) {
+                    Text(
+                        text = req.placeholder,
+                        style = textStyle.copy(color = KenjiColors.Muted),
+                        maxLines = if (req.singleLine) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .liquidPress { portal.close() }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Done",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                color = KenjiColors.Sage,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                        )
-                    }
-                }
+                BasicTextField(
+                    value = tfv,
+                    onValueChange = { next ->
+                        tfv = next
+                        req.onValueChange(next.text)
+                    },
+                    singleLine = req.singleLine,
+                    textStyle = textStyle,
+                    cursorBrush = SolidColor(KenjiColors.Sage),
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = if (req.singleLine) ImeAction.Done else ImeAction.Default,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { portal.close() },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                )
             }
         }
     }
@@ -1498,6 +1492,7 @@ private fun KenjiSheetOverlayContent(
     visible: Boolean,
     onDismiss: () -> Unit,
     onProgressChange: (Float) -> Unit = {},
+    onDraggingChange: (Boolean) -> Unit = {},
     topRightAction: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -1588,7 +1583,9 @@ private fun KenjiSheetOverlayContent(
                     .draggable(
                         state = dragState,
                         orientation = Orientation.Vertical,
+                        onDragStarted = { onDraggingChange(true) },
                         onDragStopped = { velocity ->
+                            onDraggingChange(false)
                             val height = sheetHeightPx.coerceAtLeast(300f)
                             val normalizedVelocity = (-velocity / height).coerceIn(-8f, 8f)
                             if (progress.value < 0.68f || velocity > 900f) {
@@ -1671,9 +1668,7 @@ private fun KenjiSheetOverlayContent(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .animateContentSize(animationSpec = KenjiMotion.SmoothSizeSpring),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         content()
                     }
