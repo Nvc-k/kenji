@@ -5,11 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.kenji.app.data.local.entity.AnkiDailySnapshotEntity
 import com.kenji.app.data.local.entity.CbseChapterEntity
 import com.kenji.app.data.local.entity.CbseSubjectEntity
+import com.kenji.app.data.local.entity.ChapterStudyProgressEntity
 import com.kenji.app.data.local.entity.LangConfigEntity
 import com.kenji.app.data.local.entity.MockExamEntity
 import com.kenji.app.data.repository.ErrorRepository
 import com.kenji.app.data.repository.StudyRepository
 import com.kenji.app.data.repository.TodayRepository
+import com.kenji.domain.engine.StudyCurriculumDefaults
 import com.kenji.domain.model.ChapterId
 import com.kenji.domain.model.ChapterPhaseGroup
 import com.kenji.domain.model.ChapterStatus
@@ -28,11 +30,25 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 
 enum class StudySegment {
     CBSE,
     LANGUAGE
 }
+
+data class ChapterTopicUi(
+    val title: String,
+    val isCompleted: Boolean,
+)
+
+data class ChapterProgressUi(
+    val topics: List<ChapterTopicUi>,
+    val completedCount: Int,
+    val totalCount: Int,
+    val revisionCount: Int,
+    val lastRevisedMs: Long?,
+)
 
 data class StudyUiState(
     val selectedSegment: StudySegment = StudySegment.CBSE,
@@ -42,6 +58,9 @@ data class StudyUiState(
     val selectedSubjectId: String = "041",
     val chaptersForSelectedSubject: List<CbseChapterEntity> = emptyList(),
     val allChapters: List<CbseChapterEntity> = emptyList(),
+    val chapterProgressMap: Map<String, ChapterProgressUi> = emptyMap(),
+    val selectedSubjectMasteryProgress: Float = 0f,
+    val overallMasteryProgress: Float = 0f,
     val mocks: List<MockExamEntity> = emptyList(),
     val langConfig: LangConfigEntity? = null,
     val todayAnkiSnapshots: List<AnkiDailySnapshotEntity> = emptyList(),
@@ -78,9 +97,10 @@ class StudyViewModel(
 
     val uiState: StateFlow<StudyUiState> = combine(
         studyStreams,
+        studyRepository.observeChapterProgress(),
         todayRepository.observeAnkiSnapshots(todayIst),
         selectionState
-    ) { data, ankiSnapshots, sel ->
+    ) { data, progressEntities, ankiSnapshots, sel ->
         val studyPhase = data.dailyState?.studyPhaseSnapshot
             ?.let { runCatching { StudyPhase.valueOf(it) }.getOrNull() }
             ?: StudyPhase.BASE_MATH_A
@@ -98,6 +118,45 @@ class StudyViewModel(
                 }
             }.thenBy { it.attackOrder })
 
+        val progressByChapterId = progressEntities.associateBy { it.chapterId }
+        val chapterProgressMap = buildMap<String, ChapterProgressUi>(data.chapters.size) {
+            for (chapter in data.chapters) {
+                val entity = progressByChapterId[chapter.id]
+                val completedSet = entity?.completedTopicsJson
+                    ?.let { raw -> runCatching { Json.decodeFromString<List<String>>(raw) }.getOrNull() }
+                    ?.toSet()
+                    ?: emptySet()
+                val rawTopics = StudyCurriculumDefaults.topicsForChapter(chapter.id, chapter.title)
+                val topicUis = rawTopics.map { topicTitle ->
+                    ChapterTopicUi(
+                        title = topicTitle,
+                        isCompleted = topicTitle in completedSet,
+                    )
+                }
+                val completedCount = topicUis.count { it.isCompleted }
+                put(
+                    chapter.id,
+                    ChapterProgressUi(
+                        topics = topicUis,
+                        completedCount = completedCount,
+                        totalCount = topicUis.size,
+                        revisionCount = entity?.revisionCount ?: 0,
+                        lastRevisedMs = entity?.lastRevisedMs,
+                    ),
+                )
+            }
+        }
+
+        val activeSelectedChapters = filteredChapters.filter { it.status != ChapterStatus.DELETED_2028.name }
+        val selectedCompleted = activeSelectedChapters.sumOf { chapterProgressMap[it.id]?.completedCount ?: 0 }
+        val selectedTotal = activeSelectedChapters.sumOf { chapterProgressMap[it.id]?.totalCount ?: 0 }
+        val selectedMastery = if (selectedTotal > 0) (selectedCompleted.toFloat() / selectedTotal.toFloat()).coerceIn(0f, 1f) else 0f
+
+        val activeAllChapters = data.chapters.filter { it.status != ChapterStatus.DELETED_2028.name }
+        val overallCompleted = activeAllChapters.sumOf { chapterProgressMap[it.id]?.completedCount ?: 0 }
+        val overallTotal = activeAllChapters.sumOf { chapterProgressMap[it.id]?.totalCount ?: 0 }
+        val overallMastery = if (overallTotal > 0) (overallCompleted.toFloat() / overallTotal.toFloat()).coerceIn(0f, 1f) else 0f
+
         StudyUiState(
             selectedSegment = sel.selectedSegment,
             studyPhase = studyPhase,
@@ -106,6 +165,9 @@ class StudyViewModel(
             selectedSubjectId = sel.selectedSubjectId,
             chaptersForSelectedSubject = filteredChapters,
             allChapters = data.chapters,
+            chapterProgressMap = chapterProgressMap,
+            selectedSubjectMasteryProgress = selectedMastery,
+            overallMasteryProgress = overallMastery,
             mocks = data.mocks,
             langConfig = data.langConfig,
             todayAnkiSnapshots = ankiSnapshots,
@@ -180,6 +242,18 @@ class StudyViewModel(
     fun verifyPracticalCarry(subjectId: String, verified: Boolean) {
         viewModelScope.launch {
             studyRepository.verifyPracticalCarry(SubjectId(subjectId), verified)
+        }
+    }
+
+    fun toggleChapterTopic(chapterId: String, topic: String) {
+        viewModelScope.launch {
+            studyRepository.toggleChapterTopic(chapterId, topic)
+        }
+    }
+
+    fun logChapterRevision(chapterId: String) {
+        viewModelScope.launch {
+            studyRepository.logChapterRevision(chapterId)
         }
     }
 

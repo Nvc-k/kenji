@@ -261,6 +261,8 @@ fun KenjiAppShell(
                                 onSelectSegment = studyViewModel::selectSegment,
                                 onSelectSubject = studyViewModel::selectSubject,
                                 onUpdateChapterStatus = studyViewModel::updateChapterStatus,
+                                onToggleChapterTopic = studyViewModel::toggleChapterTopic,
+                                onLogChapterRevision = studyViewModel::logChapterRevision,
                                 onAddChapter = studyViewModel::addChapter,
                                 onLogChapterSession = studyViewModel::logChapterSession,
                                 onVerifyPracticalCarry = studyViewModel::verifyPracticalCarry,

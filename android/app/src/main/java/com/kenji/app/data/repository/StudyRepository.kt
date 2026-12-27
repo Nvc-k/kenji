@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.kenji.app.data.local.KenjiDatabase
 import com.kenji.app.data.local.entity.CbseChapterEntity
 import com.kenji.app.data.local.entity.CbseSubjectEntity
+import com.kenji.app.data.local.entity.ChapterStudyProgressEntity
 import com.kenji.app.data.local.entity.MockExamEntity
 import com.kenji.domain.model.ChapterPhaseGroup
 import com.kenji.domain.model.ChapterStatus
@@ -16,6 +17,8 @@ import com.kenji.domain.sync.MockExamPayload
 import com.kenji.domain.sync.SyncMutationInput
 import com.kenji.domain.sync.SyncOp
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.UUID
 
 class StudyRepository(
@@ -31,6 +34,46 @@ class StudyRepository(
 
     fun observeAllChapters(): Flow<List<CbseChapterEntity>> =
         db.cbseChapterDao().observeAll()
+
+    fun observeChapterProgress(): Flow<List<ChapterStudyProgressEntity>> =
+        db.chapterStudyProgressDao().observeAll()
+
+    suspend fun toggleChapterTopic(chapterId: String, topic: String) {
+        db.withTransaction {
+            val nowMs = clock.nowEpochMs()
+            val existing = db.chapterStudyProgressDao().getById(chapterId)
+            val currentSet = existing?.completedTopicsJson
+                ?.let { raw -> runCatching { Json.decodeFromString<List<String>>(raw) }.getOrNull() }
+                ?.toMutableSet()
+                ?: linkedSetOf()
+            if (!currentSet.add(topic)) {
+                currentSet.remove(topic)
+            }
+            val updated = ChapterStudyProgressEntity(
+                chapterId = chapterId,
+                completedTopicsJson = Json.encodeToString(currentSet.toList()),
+                revisionCount = existing?.revisionCount ?: 0,
+                lastRevisedMs = existing?.lastRevisedMs,
+                updatedAtMs = nowMs,
+            )
+            db.chapterStudyProgressDao().upsert(updated)
+        }
+    }
+
+    suspend fun logChapterRevision(chapterId: String) {
+        db.withTransaction {
+            val nowMs = clock.nowEpochMs()
+            val existing = db.chapterStudyProgressDao().getById(chapterId)
+            val updated = ChapterStudyProgressEntity(
+                chapterId = chapterId,
+                completedTopicsJson = existing?.completedTopicsJson ?: "[]",
+                revisionCount = (existing?.revisionCount ?: 0) + 1,
+                lastRevisedMs = nowMs,
+                updatedAtMs = nowMs,
+            )
+            db.chapterStudyProgressDao().upsert(updated)
+        }
+    }
 
     fun observeMocks(subjectId: SubjectId): Flow<List<MockExamEntity>> =
         db.mockExamDao().observeBySubject(subjectId.code)

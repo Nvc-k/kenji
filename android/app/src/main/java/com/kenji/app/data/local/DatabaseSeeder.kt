@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.kenji.domain.engine.StudyCurriculumDefaults
 import com.kenji.domain.model.AnkiBrakeState
+import com.kenji.domain.model.ChapterStatus
 import com.kenji.domain.model.DeadlineSeverity
 import com.kenji.domain.model.IstClock
 import com.kenji.domain.model.LanguagePhase
@@ -64,10 +65,43 @@ object DatabaseSeeder {
             db.insert("lang_config", SQLiteDatabase.CONFLICT_IGNORE, langConfigValues)
 
             seedScheduleBlocks(db, nowMs)
+            insertCbseChapters(db, nowMs)
 
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+        }
+    }
+
+    fun seedCbseChaptersIfEmpty(db: SupportSQLiteDatabase, clock: IstClock) {
+        val count = db.query("SELECT COUNT(*) FROM cbse_chapters").use { cursor ->
+            if (cursor.moveToFirst()) cursor.getLong(0) else 0L
+        }
+        if (count > 0L) return
+
+        val nowMs = clock.nowEpochMs()
+        db.beginTransaction()
+        try {
+            insertCbseChapters(db, nowMs)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun insertCbseChapters(db: SupportSQLiteDatabase, nowMs: Long) {
+        for (chapter in StudyCurriculumDefaults.cbseChapters) {
+            val values = ContentValues().apply {
+                put("id", chapter.id)
+                put("subject_id", chapter.subjectId.code)
+                put("phase_group", chapter.phaseGroup.name)
+                put("attack_order", chapter.attackOrder)
+                put("title", chapter.title)
+                put("unit_weight", chapter.unitWeight)
+                put("status", ChapterStatus.NOT_STARTED.name)
+                put("updated_at_ms", nowMs)
+            }
+            db.insert("cbse_chapters", SQLiteDatabase.CONFLICT_IGNORE, values)
         }
     }
 

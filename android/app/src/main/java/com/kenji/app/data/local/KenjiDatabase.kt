@@ -9,6 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.kenji.app.data.local.dao.AnkiDailySnapshotDao
 import com.kenji.app.data.local.dao.CbseChapterDao
 import com.kenji.app.data.local.dao.CbseSubjectDao
+import com.kenji.app.data.local.dao.ChapterStudyProgressDao
 import com.kenji.app.data.local.dao.DailyStateDao
 import com.kenji.app.data.local.dao.DeadlineDao
 import com.kenji.app.data.local.dao.ErrorEntryDao
@@ -23,6 +24,7 @@ import com.kenji.app.data.local.dao.SyncOutboxDao
 import com.kenji.app.data.local.entity.AnkiDailySnapshotEntity
 import com.kenji.app.data.local.entity.CbseChapterEntity
 import com.kenji.app.data.local.entity.CbseSubjectEntity
+import com.kenji.app.data.local.entity.ChapterStudyProgressEntity
 import com.kenji.app.data.local.entity.DailyStateEntity
 import com.kenji.app.data.local.entity.DeadlineEntity
 import com.kenji.app.data.local.entity.ErrorEntryEntity
@@ -43,6 +45,7 @@ import com.kenji.domain.model.IstClock
         StudySessionEntity::class,
         CbseSubjectEntity::class,
         CbseChapterEntity::class,
+        ChapterStudyProgressEntity::class,
         MockExamEntity::class,
         ErrorEntryEntity::class,
         AnkiDailySnapshotEntity::class,
@@ -57,7 +60,7 @@ import com.kenji.domain.model.IstClock
         DailyPillarAggregateView::class,
         DailySubjectPenScreenView::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class KenjiDatabase : RoomDatabase() {
@@ -65,6 +68,7 @@ abstract class KenjiDatabase : RoomDatabase() {
     abstract fun studySessionDao(): StudySessionDao
     abstract fun cbseSubjectDao(): CbseSubjectDao
     abstract fun cbseChapterDao(): CbseChapterDao
+    abstract fun chapterStudyProgressDao(): ChapterStudyProgressDao
     abstract fun mockExamDao(): MockExamDao
     abstract fun errorEntryDao(): ErrorEntryDao
     abstract fun ankiDailySnapshotDao(): AnkiDailySnapshotDao
@@ -118,6 +122,22 @@ abstract class KenjiDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS chapter_study_progress (
+                        chapter_id TEXT PRIMARY KEY NOT NULL,
+                        completed_topics_json TEXT NOT NULL,
+                        revision_count INTEGER NOT NULL,
+                        last_revised_ms INTEGER,
+                        updated_at_ms INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun create(context: Context, clock: IstClock): KenjiDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -125,11 +145,16 @@ abstract class KenjiDatabase : RoomDatabase() {
                 DATABASE_NAME
             )
                 // Zero fallbackToDestructiveMigration(): every future schema change requires an explicit Migration(n, n+1).
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
                         DatabaseSeeder.seed(db, clock)
+                    }
+
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        super.onOpen(db)
+                        DatabaseSeeder.seedCbseChaptersIfEmpty(db, clock)
                     }
                 })
                 .build()
