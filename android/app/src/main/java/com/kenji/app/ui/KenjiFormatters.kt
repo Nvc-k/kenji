@@ -7,9 +7,14 @@ import java.util.Locale
 
 object KenjiFormatters {
     private val headerDateFormatter = DateTimeFormatter.ofPattern("dd · yyyy · MMM", Locale.ENGLISH)
+    private val dayMonthFormatter = DateTimeFormatter.ofPattern("dd · MMM", Locale.ENGLISH)
 
     fun formatHeaderDate(date: IstDate): String = runCatching {
         LocalDate.parse(date.iso).format(headerDateFormatter)
+    }.getOrDefault(date.iso)
+
+    fun formatDayMonth(date: IstDate): String = runCatching {
+        LocalDate.parse(date.iso).format(dayMonthFormatter)
     }.getOrDefault(date.iso)
 
     fun formatDurationShort(totalSec: Int): String {

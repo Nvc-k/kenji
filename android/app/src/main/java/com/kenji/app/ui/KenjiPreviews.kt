@@ -38,7 +38,10 @@ import com.kenji.app.ui.viewmodel.SettingsUiState
 import com.kenji.app.ui.viewmodel.StudySegment
 import com.kenji.app.ui.viewmodel.StudyUiState
 import com.kenji.app.ui.viewmodel.TodayUiState
+import com.kenji.domain.engine.AdaptiveBacklogSummary
 import com.kenji.domain.engine.PenOverScreenSummary
+import com.kenji.domain.engine.StreakDayDot
+import com.kenji.domain.engine.StreakDayState
 import com.kenji.domain.engine.StreakEvaluation
 import com.kenji.domain.engine.StreakStatus
 import com.kenji.domain.engine.StudyCurriculumDefaults
@@ -192,6 +195,15 @@ private fun PreviewTodayScreen() {
                         status = StreakStatus.LIT,
                         streakDays = 15,
                         longestStreakDays = 21,
+                        last7Days = listOf(
+                            StreakDayDot(IstDate("2027-01-12"), isActive = true, state = StreakDayState.ACTIVE),
+                            StreakDayDot(IstDate("2027-01-13"), isActive = true, state = StreakDayState.ACTIVE),
+                            StreakDayDot(IstDate("2027-01-14"), isActive = false, isRest = true, state = StreakDayState.FROZEN),
+                            StreakDayDot(IstDate("2027-01-15"), isActive = true, state = StreakDayState.ACTIVE),
+                            StreakDayDot(IstDate("2027-01-16"), isActive = true, state = StreakDayState.ACTIVE),
+                            StreakDayDot(IstDate("2027-01-17"), isActive = true, state = StreakDayState.ACTIVE),
+                            StreakDayDot(IstDate("2027-01-18"), isActive = false, state = StreakDayState.UPCOMING),
+                        ),
                         microCopy = "15d",
                     ),
                     schedulePlan = TodaySchedulePlanner.plan(
