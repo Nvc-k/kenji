@@ -71,6 +71,7 @@ object KenjiMotion {
     val SheetSpring = spring<Float>(dampingRatio = 0.84f, stiffness = 247f)
     val ExpandSpring = spring<Float>(dampingRatio = 0.88f, stiffness = 224f)
     val SmoothSpring = spring<Float>(dampingRatio = 1.00f, stiffness = 158f)
+    val SmoothSizeSpring = spring<IntSize>(dampingRatio = 1.00f, stiffness = 158f)
 
     // Backward-compatible aliases
     val expressiveSpring = spring<IntSize>(dampingRatio = 0.88f, stiffness = 224f)

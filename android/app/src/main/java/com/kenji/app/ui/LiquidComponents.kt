@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
@@ -926,7 +927,7 @@ private fun KenjiSheetOverlayContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onSizeChanged {
-                        if (progress.value < 0.99f || sheetHeightPx <= 0f) {
+                        if (it.height > 0) {
                             sheetHeightPx = it.height.toFloat()
                         }
                     }
@@ -991,7 +992,11 @@ private fun KenjiSheetOverlayContent(
                         .background(KenjiColors.HairlineTop, CircleShape),
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(animationSpec = KenjiMotion.SmoothSizeSpring),
+                ) {
                     content()
                 }
             }
