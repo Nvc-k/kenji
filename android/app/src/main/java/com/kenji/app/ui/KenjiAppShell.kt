@@ -3,12 +3,17 @@ package com.kenji.app.ui
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -18,7 +23,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -43,6 +47,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,7 +59,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,6 +68,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -326,7 +331,9 @@ fun KenjiAppShell(
                                 onDismissConflict = settingsViewModel::dismissConflict,
                                 onClearConflicts = settingsViewModel::clearAllConflicts,
                                 onClearLoggedData = settingsViewModel::clearAllLoggedData,
-                                onOpenIntent = { intent -> context.startActivity(intent) },
+                                onExportSummaryReport = settingsViewModel::exportSummaryReport,
+                                onClearExportShareEvent = settingsViewModel::clearExportShareEvent,
+                                onOpenIntent = { intent -> runCatching { context.startActivity(intent) } },
                                 notificationSettingsIntent = settingsViewModel::notificationSettingsIntent,
                                 exactAlarmSettingsIntent = settingsViewModel::exactAlarmSettingsIntent,
                                 batteryOptimizationIntent = settingsViewModel::batteryOptimizationIntent,
@@ -383,11 +390,17 @@ private fun KenjiFloatingDock(
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
-    val density = LocalDensity.current
     val tabs = KenjiTab.entries
     val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
+    var dockInnerWidthPx by remember { mutableIntStateOf(0) }
+    val tabWidthPx = if (tabs.isNotEmpty()) dockInnerWidthPx.toFloat() / tabs.size else 0f
+    val pillOffsetPx by animateFloatAsState(
+        targetValue = selectedIndex * tabWidthPx,
+        animationSpec = KenjiMotion.PillSpring,
+        label = "dock_pill_offset"
+    )
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(60.dp)
@@ -414,18 +427,11 @@ private fun KenjiFloatingDock(
                 }
             }
             .padding(4.dp)
+            .onSizeChanged { dockInnerWidthPx = it.width }
     ) {
-        val tabWidthDp = maxWidth / tabs.size
-        val tabWidthPx = with(density) { tabWidthDp.toPx() }
-        val pillOffsetPx by animateFloatAsState(
-            targetValue = selectedIndex * tabWidthPx,
-            animationSpec = KenjiMotion.PillSpring,
-            label = "dock_pill_offset"
-        )
-
         Box(
             modifier = Modifier
-                .width(tabWidthDp)
+                .fillMaxWidth(1f / tabs.size)
                 .height(52.dp)
                 .graphicsLayer { translationX = pillOffsetPx }
                 .clip(RoundedCornerShape(20.dp))
@@ -438,7 +444,11 @@ private fun KenjiFloatingDock(
         ) {
             tabs.forEach { tab ->
                 val isSelected = tab == selectedTab
-                val contentColor = if (isSelected) KenjiColors.Primary else KenjiColors.Secondary
+                val contentColor by animateColorAsState(
+                    targetValue = if (isSelected) KenjiColors.Primary else KenjiColors.Secondary,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "dock_tab_color_${tab.name}",
+                )
                 val interactionSource = remember { MutableInteractionSource() }
 
                 Box(
@@ -467,19 +477,30 @@ private fun KenjiFloatingDock(
                                 tint = contentColor,
                                 modifier = Modifier.size(19.dp)
                             )
-                            if (tab == KenjiTab.ERRORS && errorsDueCount > 0) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = tab == KenjiTab.ERRORS && errorsDueCount > 0,
+                                enter = scaleIn(tween(180)) + fadeIn(tween(180)),
+                                exit = scaleOut(tween(140)) + fadeOut(tween(140)),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(start = 12.dp),
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(start = 12.dp)
                                         .size(7.dp)
                                         .background(KenjiColors.Danger, CircleShape)
                                 )
-                            } else if (tab == KenjiTab.SETTINGS && showSettingsDot) {
+                            }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = tab == KenjiTab.SETTINGS && showSettingsDot,
+                                enter = scaleIn(tween(180)) + fadeIn(tween(180)),
+                                exit = scaleOut(tween(140)) + fadeOut(tween(140)),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(start = 12.dp),
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(start = 12.dp)
                                         .size(6.dp)
                                         .background(KenjiColors.Danger, CircleShape)
                                 )
@@ -495,6 +516,7 @@ private fun KenjiFloatingDock(
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
+                                fontFeatureSettings = "tnum",
                                 color = contentColor,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                             )

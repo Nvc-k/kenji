@@ -74,6 +74,17 @@ interface ProgressDao {
         """
     )
     fun observeCalendarHeatmap(monthPrefix: String): Flow<List<CalendarDaySummary>>
+
+    @Query(
+        """
+        SELECT date, COALESCE(SUM(total_sec), 0) AS total_sec
+        FROM daily_pillar_aggregate
+        WHERE date BETWEEN :fromDate AND :toDate
+        GROUP BY date
+        ORDER BY date ASC
+        """
+    )
+    fun observeDailyTotals(fromDate: String, toDate: String): Flow<List<CalendarDaySummary>>
 }
 
 @Dao

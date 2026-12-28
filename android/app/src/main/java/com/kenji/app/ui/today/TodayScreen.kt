@@ -2328,6 +2328,7 @@ private fun TodaySheetTopHeader(
             fontFamily = KenjiSerif,
             fontSize = 30.sp,
             lineHeight = 34.sp,
+            letterSpacing = (-0.4).sp,
             fontWeight = FontWeight.Medium,
             color = KenjiColors.Primary,
             maxLines = 1,
@@ -2363,19 +2364,25 @@ private fun TodaySheetFooter(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!ctaEnabled && !disabledHint.isNullOrBlank()) {
-            Text(
-                text = disabledHint,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = KenjiColors.Terracotta,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.2.sp,
-                ),
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 58.dp),
-            )
+        AnimatedVisibility(
+            visible = !ctaEnabled && !disabledHint.isNullOrBlank(),
+            enter = expandVertically(KenjiMotion.SmoothSizeSpring) + fadeIn(tween(180)),
+            exit = shrinkVertically(KenjiMotion.SmoothSizeSpring) + fadeOut(tween(140)),
+        ) {
+            if (!disabledHint.isNullOrBlank()) {
+                Text(
+                    text = disabledHint,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = KenjiColors.Terracotta,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.2.sp,
+                    ),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 58.dp),
+                )
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2402,10 +2409,10 @@ private fun TodaySheetFooter(
             if (secondaryText != null && onSecondaryClick != null) {
                 Box(
                     modifier = Modifier
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(26.dp))
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(24.dp))
                         .background(KenjiColors.SurfaceInset)
-                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(26.dp))
+                        .border(1.dp, KenjiColors.HairlineTop, RoundedCornerShape(24.dp))
                         .liquidPress(onClick = onSecondaryClick)
                         .padding(horizontal = 18.dp),
                     contentAlignment = Alignment.Center,
@@ -2422,25 +2429,33 @@ private fun TodaySheetFooter(
             }
 
             val useDashed = !ctaEnabled && dashedWhenDisabled
-            val bg = when {
-                useDashed -> Color.Transparent
-                ctaEnabled -> KenjiColors.Sage
-                else -> KenjiColors.SurfaceCard
-            }
-            val fg = if (ctaEnabled) KenjiColors.OnPrimary else KenjiColors.Muted
+            val ctaBg by animateColorAsState(
+                targetValue = when {
+                    useDashed -> Color.Transparent
+                    ctaEnabled -> KenjiColors.Sage
+                    else -> KenjiColors.SurfaceCard
+                },
+                animationSpec = tween(220),
+                label = "footer_cta_bg",
+            )
+            val fg by animateColorAsState(
+                targetValue = if (ctaEnabled) KenjiColors.OnPrimary else KenjiColors.Muted,
+                animationSpec = tween(220),
+                label = "footer_cta_fg",
+            )
             val dashColor = KenjiColors.Muted.copy(alpha = 0.7f)
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(bg)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .drawBehind { drawRect(ctaBg) }
                     .then(
                         if (useDashed) {
                             Modifier.drawWithCache {
                                 val strokePx = 1.2.dp.toPx()
                                 val half = strokePx / 2f
-                                val r = 26.dp.toPx()
+                                val r = 24.dp.toPx()
                                 val dashStroke = Stroke(
                                     width = strokePx,
                                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f),
@@ -5371,7 +5386,7 @@ private fun TodayLoggedTimelineSheetContent(
                 ) {
                     itemsIndexed(
                         items = filteredAnki,
-                        key = { idx, snap -> "anki_${idx}_${snap.deckName}" },
+                        key = { _, snap -> "anki_${snap.date}_${snap.deckName}" },
                         contentType = { _, _ -> "logged_anki" },
                     ) { idx, snap ->
                         val displayDeck = AnkiDeckMapper.toDisplayName(snap.deckName)
@@ -5629,8 +5644,8 @@ private fun StudyTimerDial(
     }
 
     val arcColor = KenjiColors.Sage
-    val trackColor = Color(0xFF2D2F2B)
-    val inactiveTickColor = Color(0xFF6B6D65)
+    val trackColor = KenjiColors.SurfaceElevated
+    val inactiveTickColor = KenjiColors.Muted
 
     Box(
         modifier = Modifier
@@ -5890,7 +5905,7 @@ private fun TimerSheetContent(
         Box(
             modifier = Modifier
                 .clip(dialContainerShape)
-                .background(Color(0xFF1B1C19))
+                .background(KenjiColors.SurfaceInset)
                 .padding(14.dp),
             contentAlignment = Alignment.Center,
         ) {

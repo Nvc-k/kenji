@@ -54,13 +54,16 @@ import com.kenji.domain.model.ScheduleTier
 import com.kenji.domain.model.SessionKind
 import com.kenji.domain.model.StudyPhase
 import com.kenji.domain.model.SubjectId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -428,11 +431,14 @@ class TodayViewModel(
             timerNote = sec.settings.timerNote,
             nowIstMinuteOfDay = nowIstTime.hour * 60 + nowIstTime.minute
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = TodayUiState(todayIst = todayIstFlow.value, isLoading = true)
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = TodayUiState(todayIst = todayIstFlow.value, isLoading = true)
+        )
 
     fun onResumeRefresh() {
         refreshToday(clock.todayIst())

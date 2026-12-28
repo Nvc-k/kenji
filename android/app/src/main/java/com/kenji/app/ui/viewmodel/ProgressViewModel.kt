@@ -41,6 +41,7 @@ data class ProgressUiState(
     val selectedSegment: ProgressSegment = ProgressSegment.TRENDS,
     val trendRangeDays: Int = 7,
     val todayIst: IstDate = IstDate("2027-01-01"),
+    val dailyTotals: List<CalendarDaySummary> = emptyList(),
     val pillarTotals: List<PillarTotalRow> = emptyList(),
     val penScreenRatio: PenScreenRatioRow = PenScreenRatioRow(0, 0),
     val mockTrends: List<SubjectMockTrendRow> = emptyList(),
@@ -83,13 +84,22 @@ class ProgressViewModel(
     private val trendStreams = controls.flatMapLatest { ctrl ->
         val fromDate = todayIst.plusDays(-(ctrl.rangeDays - 1).toLong())
         combine(
+            progressRepository.observeDailyTotals(fromDate, todayIst),
             progressRepository.observePillarTotals(fromDate, todayIst),
             progressRepository.observePenScreenRatio(fromDate, todayIst),
             progressRepository.observeMockTrends(),
             studyRepository.observeSubjects(),
             todayRepository.observeLangConfig()
-        ) { totals, ratio, mocks, subjects, langConfig ->
-            TrendData(totals, ratio, mocks, subjects, langConfig)
+        ) { args ->
+            @Suppress("UNCHECKED_CAST")
+            TrendData(
+                dailyTotals = args[0] as List<CalendarDaySummary>,
+                totals = args[1] as List<PillarTotalRow>,
+                ratio = args[2] as PenScreenRatioRow,
+                mocks = args[3] as List<SubjectMockTrendRow>,
+                subjects = args[4] as List<CbseSubjectEntity>,
+                langConfig = args[5] as LangConfigEntity?
+            )
         }
     }
 
@@ -114,6 +124,7 @@ class ProgressViewModel(
             selectedSegment = ctrl.segment,
             trendRangeDays = ctrl.rangeDays,
             todayIst = todayIst,
+            dailyTotals = trends.dailyTotals,
             pillarTotals = trends.totals,
             penScreenRatio = trends.ratio,
             mockTrends = trends.mocks,
@@ -202,6 +213,7 @@ class ProgressViewModel(
     }
 
     private data class TrendData(
+        val dailyTotals: List<CalendarDaySummary>,
         val totals: List<PillarTotalRow>,
         val ratio: PenScreenRatioRow,
         val mocks: List<SubjectMockTrendRow>,

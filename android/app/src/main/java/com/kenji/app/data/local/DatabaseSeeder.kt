@@ -15,6 +15,9 @@ import kotlinx.serialization.json.Json
 
 object DatabaseSeeder {
 
+    @Volatile
+    private var chaptersSeededChecked = false
+
     fun seed(db: SupportSQLiteDatabase, clock: IstClock) {
         val nowMs = clock.nowEpochMs()
         db.beginTransaction()
@@ -74,16 +77,21 @@ object DatabaseSeeder {
     }
 
     fun seedCbseChaptersIfEmpty(db: SupportSQLiteDatabase, clock: IstClock) {
+        if (chaptersSeededChecked) return
         val count = db.query("SELECT COUNT(*) FROM cbse_chapters").use { cursor ->
             if (cursor.moveToFirst()) cursor.getLong(0) else 0L
         }
-        if (count > 0L) return
+        if (count > 0L) {
+            chaptersSeededChecked = true
+            return
+        }
 
         val nowMs = clock.nowEpochMs()
         db.beginTransaction()
         try {
             insertCbseChapters(db, nowMs)
             db.setTransactionSuccessful()
+            chaptersSeededChecked = true
         } finally {
             db.endTransaction()
         }

@@ -28,7 +28,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -728,25 +727,24 @@ fun <T> KenjiSegmentedControl(
     if (options.isEmpty()) return
     val haptics = LocalHapticFeedback.current
     val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
-    val density = LocalDensity.current
+    var innerWidthPx by remember { mutableIntStateOf(0) }
+    val segmentWidthPx = innerWidthPx.toFloat() / options.size
+    val thumbOffsetPx by animateFloatAsState(
+        targetValue = selectedIndex * segmentWidthPx,
+        animationSpec = KenjiMotion.PillSpring,
+        label = "segment_thumb_offset",
+    )
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .height(36.dp)
             .background(KenjiColors.SurfaceInset, RoundedCornerShape(14.dp))
-            .padding(3.dp),
+            .padding(3.dp)
+            .onSizeChanged { innerWidthPx = it.width },
     ) {
-        val segmentWidthDp = maxWidth / options.size
-        val segmentWidthPx = with(density) { segmentWidthDp.toPx() }
-        val thumbOffsetPx by animateFloatAsState(
-            targetValue = selectedIndex * segmentWidthPx,
-            animationSpec = KenjiMotion.PillSpring,
-            label = "segment_thumb_offset",
-        )
-
         Box(
             modifier = Modifier
-                .width(segmentWidthDp)
+                .fillMaxWidth(1f / options.size)
                 .height(30.dp)
                 .graphicsLayer {
                     translationX = thumbOffsetPx

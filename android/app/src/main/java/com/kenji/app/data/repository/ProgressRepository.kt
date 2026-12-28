@@ -28,6 +28,9 @@ class ProgressRepository(
     fun observeCalendarHeatmap(yearMonthPrefix: String): Flow<List<CalendarDaySummary>> =
         db.progressDao().observeCalendarHeatmap(yearMonthPrefix)
 
+    fun observeDailyTotals(fromDate: IstDate, toDate: IstDate): Flow<List<CalendarDaySummary>> =
+        db.progressDao().observeDailyTotals(fromDate.iso, toDate.iso)
+
     fun observeDaySessions(date: IstDate): Flow<List<com.kenji.app.data.local.entity.StudySessionEntity>> =
         db.studySessionDao().observeByDate(date.iso)
 

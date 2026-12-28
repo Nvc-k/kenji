@@ -23,10 +23,13 @@ import com.kenji.domain.model.ScheduleTier
 import com.kenji.domain.model.SessionKind
 import com.kenji.domain.model.StudyPhase
 import com.kenji.domain.model.SubjectId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -173,11 +176,14 @@ class StudyViewModel(
             todayAnkiSnapshots = ankiSnapshots,
             todayIst = todayIst
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = StudyUiState(todayIst = todayIst)
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = StudyUiState(todayIst = todayIst)
+        )
 
     fun selectSegment(segment: StudySegment) {
         selectionState.update { it.copy(selectedSegment = segment) }

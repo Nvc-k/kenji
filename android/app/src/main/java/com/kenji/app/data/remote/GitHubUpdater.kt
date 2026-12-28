@@ -47,7 +47,9 @@ private data class GitHubReleaseAsset(
 @Serializable
 private data class GitHubReleaseDto(
     @SerialName("tag_name") val tagName: String,
+    val name: String = "",
     val body: String = "",
+    @SerialName("html_url") val htmlUrl: String = "",
     val assets: List<GitHubReleaseAsset> = emptyList()
 )
 
@@ -79,27 +81,77 @@ class GitHubUpdater(
         }
     }
 
-    suspend fun checkForUpdate(): UpdateCheckResult = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdate(): UpdateCheckResult = checkLatestRelease()
+
+    suspend fun checkLatestRelease(): UpdateCheckResult = withContext(Dispatchers.IO) {
         try {
-            val response = client.get(LATEST_RELEASE_URL) {
+            val latestResponse = client.get(LATEST_RELEASE_URL) {
                 header(HttpHeaders.Accept, "application/vnd.github+json")
                 header(HttpHeaders.UserAgent, "Kenji-Android/${BuildConfig.VERSION_NAME}")
             }
-            if (!response.status.isSuccess()) {
-                return@withContext UpdateCheckResult.Error("GitHub API returned ${response.status.value}")
+
+            val release: GitHubReleaseDto = when {
+                latestResponse.status.isSuccess() -> latestResponse.body()
+                latestResponse.status.value == 404 -> {
+                    val listResponse = client.get(RELEASES_LIST_URL) {
+                        header(HttpHeaders.Accept, "application/vnd.github+json")
+                        header(HttpHeaders.UserAgent, "Kenji-Android/${BuildConfig.VERSION_NAME}")
+                    }
+                    if (!listResponse.status.isSuccess()) {
+                        return@withContext UpdateCheckResult.Error("GitHub API returned ${listResponse.status.value}")
+                    }
+                    val releases: List<GitHubReleaseDto> = listResponse.body()
+                    releases.firstOrNull()
+                        ?: return@withContext UpdateCheckResult.UpToDate
+                }
+                else -> {
+                    return@withContext UpdateCheckResult.Error("GitHub API returned ${latestResponse.status.value}")
+                }
             }
 
-            val release: GitHubReleaseDto = response.body()
             val metadataAsset = release.assets.firstOrNull { it.name == METADATA_ASSET_NAME }
-                ?: return@withContext UpdateCheckResult.Error("Release ${release.tagName} missing $METADATA_ASSET_NAME")
-
-            val metaResp = client.get(metadataAsset.browserDownloadUrl)
-            if (!metaResp.status.isSuccess()) {
-                return@withContext UpdateCheckResult.Error("Failed to fetch $METADATA_ASSET_NAME (${metaResp.status.value})")
+            val parsedMetadata = metadataAsset?.let { asset ->
+                runCatching {
+                    val metaResp = client.get(asset.browserDownloadUrl) {
+                        header(HttpHeaders.UserAgent, "Kenji-Android/${BuildConfig.VERSION_NAME}")
+                    }
+                    if (metaResp.status.isSuccess()) {
+                        json.decodeFromString<ReleaseMetadata>(metaResp.bodyAsText())
+                    } else {
+                        null
+                    }
+                }.getOrNull()
             }
-            val metadata = json.decodeFromString<ReleaseMetadata>(metaResp.bodyAsText())
 
-            val hasNewerCode = metadata.versionCode > BuildConfig.VERSION_CODE
+            val metadata = if (parsedMetadata != null && parsedMetadata.apkUrl.isNotBlank()) {
+                parsedMetadata
+            } else {
+                val apkAsset = release.assets
+                    .filter { it.name.endsWith(".apk", ignoreCase = true) }
+                    .let { apks ->
+                        apks.firstOrNull { it.name.contains("arm64-v8a", ignoreCase = true) }
+                            ?: apks.firstOrNull { it.name.contains("kenji", ignoreCase = true) }
+                            ?: apks.firstOrNull()
+                    }
+                    ?: return@withContext UpdateCheckResult.Error(
+                        "Release ${release.tagName} has no APK asset"
+                    )
+
+                val cleanVersion = release.tagName
+                    .removePrefix("v")
+                    .ifBlank { release.name.removePrefix("v") }
+                    .ifBlank { BuildConfig.VERSION_NAME }
+
+                ReleaseMetadata(
+                    versionCode = 0,
+                    versionName = cleanVersion,
+                    apkUrl = apkAsset.browserDownloadUrl,
+                    sha256 = "",
+                    releaseNotes = release.body.ifBlank { release.htmlUrl }
+                )
+            }
+
+            val hasNewerCode = metadata.versionCode > 0 && metadata.versionCode > BuildConfig.VERSION_CODE
             val hasNewerSemVer = compareSemVer(metadata.versionName, BuildConfig.VERSION_NAME) > 0
             if (hasNewerCode || hasNewerSemVer) {
                 UpdateCheckResult.UpdateAvailable(metadata)
@@ -137,7 +189,9 @@ class GitHubUpdater(
             }
 
             val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
-            if (!actualSha256.equals(metadata.sha256.trim(), ignoreCase = true)) {
+            if (metadata.sha256.isNotBlank() &&
+                !actualSha256.equals(metadata.sha256.trim(), ignoreCase = true)
+            ) {
                 apkFile.delete()
                 return@withContext UpdateDownloadResult.Error(
                     "SHA-256 mismatch: expected ${metadata.sha256.take(12)}…, got ${actualSha256.take(12)}…"
@@ -175,6 +229,7 @@ class GitHubUpdater(
 
     companion object {
         private const val LATEST_RELEASE_URL = "https://api.github.com/repos/Nvc-k/kenji/releases/latest"
+        private const val RELEASES_LIST_URL = "https://api.github.com/repos/Nvc-k/kenji/releases?per_page=1"
         private const val METADATA_ASSET_NAME = "release-metadata.json"
 
         internal fun compareSemVer(a: String, b: String): Int {

@@ -211,6 +211,7 @@ fun StudyScreen(
                             fontFamily = KenjiSerif,
                             fontSize = 28.sp,
                             lineHeight = 32.sp,
+                            letterSpacing = (-0.4).sp,
                             fontWeight = FontWeight.Medium,
                             color = KenjiColors.Primary,
                             maxLines = 1,
@@ -346,6 +347,7 @@ fun StudyScreen(
                                     fontFamily = KenjiSerif,
                                     fontSize = 22.sp,
                                     lineHeight = 26.sp,
+                                    letterSpacing = (-0.2).sp,
                                     color = KenjiColors.Primary,
                                 )
                                 Text(
@@ -698,7 +700,6 @@ private fun StudySegmentedBadgeRing(
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
             .drawWithCache {
                 val segments = 10
                 val gapDeg = 9f
@@ -1375,32 +1376,40 @@ private fun SyllabusChapterCard(
                         color = KenjiColors.Secondary,
                     ),
                 )
-                // Mini topic dot track
+                // Mini topic dot track (drawn in 1 pass instead of 7 Box nodes)
                 val dotCount = topics.size.coerceIn(0, 7)
                 if (dotCount > 0) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        for (i in 0 until dotCount) {
-                            val done = topics[i].isCompleted
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(if (done) KenjiColors.Sage else KenjiColors.HairlineTop),
-                            )
-                        }
-                    }
+                    val activeDotColor = KenjiColors.Sage
+                    val inactiveDotColor = KenjiColors.HairlineTop
+                    Spacer(
+                        modifier = Modifier
+                            .width((dotCount * 8 - 3).dp)
+                            .height(5.dp)
+                            .drawWithCache {
+                                val r = 2.5.dp.toPx()
+                                val step = 8.dp.toPx()
+                                onDrawBehind {
+                                    for (i in 0 until dotCount) {
+                                        val done = topics[i].isCompleted
+                                        drawCircle(
+                                            color = if (done) activeDotColor else inactiveDotColor,
+                                            radius = r,
+                                            center = Offset(r + i * step, r),
+                                        )
+                                    }
+                                }
+                            },
+                    )
                 }
             }
         }
 
+        val badgeShape = remember { RoundedCornerShape(10.dp) }
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
+                .clip(badgeShape)
                 .background(statusBg)
-                .border(1.dp, statusBorder, RoundedCornerShape(10.dp))
+                .border(1.dp, statusBorder, badgeShape)
                 .padding(horizontal = 9.dp, vertical = 5.dp),
         ) {
             Text(

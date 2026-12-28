@@ -43,6 +43,9 @@ interface ErrorEntryDao {
     @Query("SELECT * FROM error_entries WHERE chapter_id = :chapterId AND status = 'PENDING_RESOLVE'")
     suspend fun getPendingByChapter(chapterId: String): List<ErrorEntryEntity>
 
+    @Query("SELECT * FROM error_entries ORDER BY created_date_ist ASC")
+    suspend fun getAll(): List<ErrorEntryEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: ErrorEntryEntity)
 }
