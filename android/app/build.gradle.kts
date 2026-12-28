@@ -1,4 +1,5 @@
 import java.io.File
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -19,10 +20,18 @@ android {
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 13
         versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
+        val localProps = Properties().apply {
+            val f = rootProject.file("local.properties")
+            if (f.exists()) f.inputStream().use { load(it) }
+        }
         val defaultApiUrl = (System.getenv("KENJI_API_URL")?.takeIf { it.isNotBlank() }
+            ?: localProps.getProperty("KENJI_API_URL")?.takeIf { it.isNotBlank() }
             ?: "https://kenji-api.kenji-backend.workers.dev")
             .replace("\"", "\\\"")
-        val defaultApiKey = (System.getenv("KENJI_API_KEY") ?: "")
+        val defaultApiKey = (System.getenv("KENJI_API_KEY")?.takeIf { it.isNotBlank() }
+            ?: System.getenv("KENJI_SYNC_TOKEN")?.takeIf { it.isNotBlank() }
+            ?: localProps.getProperty("KENJI_API_KEY")?.takeIf { it.isNotBlank() }
+            ?: "")
             .replace("\"", "\\\"")
         buildConfigField("String", "DEFAULT_API_URL", "\"$defaultApiUrl\"")
         buildConfigField("String", "DEFAULT_API_KEY", "\"$defaultApiKey\"")

@@ -194,7 +194,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             val resolvedUrl = apiBaseUrl.trim().ifBlank { BuildConfig.DEFAULT_API_URL }
             settingsDataStore.updateSyncConfig(resolvedUrl, syncToken)
-            opsState.update { it.copy(syncMessage = "Sync overrides saved") }
+            opsState.update { it.copy(syncMessage = "Saved") }
         }
     }
 
@@ -207,7 +207,7 @@ class SettingsViewModel(
                     opsState.update {
                         it.copy(
                             isSyncing = false,
-                            syncMessage = "Pushed ${outcome.pushedCount} · Pulled ${outcome.pulledCount} · Conflicts ${outcome.conflictsLogged}"
+                            syncMessage = "Synced (${outcome.pushedCount}↑ ${outcome.pulledCount}↓)"
                         )
                     }
                 },
@@ -384,7 +384,7 @@ class SettingsViewModel(
                             isExporting = false,
                             exportedJsonl = data,
                             exportShareEvent = ExportShareEvent(UUID.randomUUID().toString(), chooser),
-                            syncMessage = "Exported $count offline JSONL records"
+                            syncMessage = "Exported $count records"
                         )
                     }
                 },
@@ -473,7 +473,7 @@ class SettingsViewModel(
                         it.copy(
                             isExporting = false,
                             exportShareEvent = ExportShareEvent(UUID.randomUUID().toString(), chooser),
-                            syncMessage = "Summary report ready to share"
+                            syncMessage = "Report ready"
                         )
                     }
                 },
@@ -555,7 +555,7 @@ class SettingsViewModel(
                 settingsDataStore.clearActiveTimer()
                 database.invalidationTracker.refreshVersionsAsync()
             }
-            opsState.update { it.copy(syncMessage = "Cleared all logged sessions & snapshots") }
+            opsState.update { it.copy(syncMessage = "Cleared local logs") }
         }
     }
 

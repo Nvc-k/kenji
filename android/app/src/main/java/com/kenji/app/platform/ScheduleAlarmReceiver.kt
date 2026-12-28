@@ -195,8 +195,8 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
 
         val notification = NotificationCompat.Builder(context, KenjiApplication.CHANNEL_SCHEDULE)
             .setSmallIcon(R.drawable.ic_stat_kenji)
-            .setContentTitle("Keep your ${streakDays}d streak alive")
-            .setContentText("Even 5m counts — log a quick block before midnight.")
+            .setContentTitle("${streakDays}d streak")
+            .setContentText("Log 5m before midnight.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(tapPending)
@@ -280,20 +280,20 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
     }
 
     private fun copyForBlock(block: ScheduleBlockEntity): Pair<String, String> = when (block.id) {
-        "sched_morning_anki" -> "Morning Anki in 5m · ${block.startTimeIst}" to
-            "Get ready — clear your due cards first."
-        "sched_walks_audio" -> "Walks Audio in 5m · ${block.startTimeIst}" to
-            "Start setting up — replay audio you already watched."
-        "sched_midday_cbse" -> "CBSE Study in 5m · ${block.startTimeIst}" to
-            "Get ready and set up for a quick solve session."
-        "sched_lunch_reading" -> "Lunch Reading in 5m · ${block.startTimeIst}" to
-            "Get ready — listen along, then check new words."
-        "sched_evening_pc" -> "Evening Korean in 5m · ${block.startTimeIst}" to
-            "Start setting up — watch a video and shadow for 5m."
-        "sched_night_anki" -> "Pre-sleep Anki in 5m · ${block.startTimeIst}" to
-            "Get ready to wrap up any leftover cards."
-        else -> "${block.title} in 5m · ${block.startTimeIst}" to
-            "Get ready and start setting up for ${block.title} (${block.targetMin}m)."
+        "sched_morning_anki" -> "Morning Anki · ${block.startTimeIst}" to
+            "Due cards first (${block.targetMin}m)."
+        "sched_walks_audio" -> "Audio replay · ${block.startTimeIst}" to
+            "${block.targetMin}m."
+        "sched_midday_cbse" -> "CBSE study · ${block.startTimeIst}" to
+            "${block.targetMin}m."
+        "sched_lunch_reading" -> "Reading · ${block.startTimeIst}" to
+            "${block.targetMin}m."
+        "sched_evening_pc" -> "Evening Korean · ${block.startTimeIst}" to
+            "Video + 5m shadow (${block.targetMin}m)."
+        "sched_night_anki" -> "Night Anki · ${block.startTimeIst}" to
+            "Remaining cards (${block.targetMin}m)."
+        else -> "${block.title} · ${block.startTimeIst}" to
+            "${block.targetMin}m."
     }
 
     companion object {

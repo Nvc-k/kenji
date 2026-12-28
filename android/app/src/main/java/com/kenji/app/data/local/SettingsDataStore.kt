@@ -40,7 +40,7 @@ class SettingsDataStore(private val context: Context) {
     val settingsFlow: Flow<KenjiSettings> = context.settingsDataStore.data.map { prefs ->
         KenjiSettings(
             apiBaseUrl = prefs[KEY_API_BASE_URL]?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_API_URL,
-            syncToken = prefs[KEY_SYNC_TOKEN] ?: BuildConfig.DEFAULT_API_KEY,
+            syncToken = prefs[KEY_SYNC_TOKEN]?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_API_KEY,
             lastSyncCursorMs = prefs[KEY_LAST_SYNC_CURSOR_MS] ?: 0L,
             timerStartedAtMs = prefs[KEY_TIMER_STARTED_AT_MS],
             timerKind = prefs[KEY_TIMER_KIND],
@@ -59,8 +59,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun updateSyncConfig(apiBaseUrl: String, syncToken: String) {
         context.settingsDataStore.edit { prefs ->
-            prefs[KEY_API_BASE_URL] = apiBaseUrl.trim().trimEnd('/')
-            prefs[KEY_SYNC_TOKEN] = syncToken.trim()
+            val cleanUrl = apiBaseUrl.trim().trimEnd('/')
+            val cleanToken = syncToken.trim()
+            if (cleanUrl.isNotBlank()) prefs[KEY_API_BASE_URL] = cleanUrl else prefs.remove(KEY_API_BASE_URL)
+            if (cleanToken.isNotBlank()) prefs[KEY_SYNC_TOKEN] = cleanToken else prefs.remove(KEY_SYNC_TOKEN)
         }
     }
 

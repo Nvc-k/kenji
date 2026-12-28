@@ -3,14 +3,18 @@ package com.kenji.app.ui.settings
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -52,16 +57,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronDown
+import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.CircleAlert
-import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
-import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.Trash2
 import com.kenji.app.BuildConfig
 import com.kenji.app.data.local.entity.SyncConflictLogEntity
 import com.kenji.app.data.remote.ReleaseMetadata
+import com.kenji.app.ui.KenjiCapsuleButton
 import com.kenji.app.ui.KenjiColors
 import com.kenji.app.ui.KenjiHairlineDivider
 import com.kenji.app.ui.KenjiInsetGroup
@@ -72,16 +77,13 @@ import com.kenji.app.ui.KenjiTabular
 import com.kenji.app.ui.KenjiTabularCounter
 import com.kenji.app.ui.KenjiTonalField
 import com.kenji.app.ui.liquidPress
-import com.kenji.app.ui.opaqueGlassAsymmetricCard
 import com.kenji.app.ui.opaqueGlassCard
-import com.kenji.app.ui.opaqueGlassNotchedCard
 import com.kenji.app.ui.viewmodel.AppUpdateUiState
 import com.kenji.app.ui.viewmodel.SettingsUiState
 import com.kenji.domain.model.LanguagePhase
 import com.kenji.domain.model.ScheduleTier
 import com.kenji.domain.model.StudyPhase
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
@@ -110,7 +112,7 @@ fun SettingsScreen(
     val resolvedUrl = state.apiBaseUrl.ifBlank { BuildConfig.DEFAULT_API_URL }
     var apiUrlInput by remember(resolvedUrl) { mutableStateOf(resolvedUrl) }
     var tokenInput by remember(state.syncToken) { mutableStateOf(state.syncToken) }
-    var showAdvancedSync by remember { mutableStateOf(false) }
+    var showConnection by remember { mutableStateOf(false) }
 
     var lastHandledExportId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.exportShareEvent?.id) {
@@ -139,11 +141,11 @@ fun SettingsScreen(
             .fillMaxSize()
             .padding(top = contentPadding.calculateTopPadding() + 8.dp),
     ) {
-        // Fixed Top Header (matching TodayScreen, StudyScreen, ErrorsScreen, ProgressScreen)
+        // Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 20.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -176,11 +178,8 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Sync, device & backups",
-                    fontFamily = KenjiSerif,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = KenjiColors.Secondary,
+                    text = "v${BuildConfig.VERSION_NAME}",
+                    style = KenjiTabular.copy(fontSize = 12.sp, color = KenjiColors.Muted),
                     maxLines = 1,
                 )
             }
@@ -189,509 +188,415 @@ fun SettingsScreen(
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 12.dp,
-                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                start = 20.dp,
+                end = 20.dp,
+                top = 14.dp,
+                bottom = contentPadding.calculateBottomPadding() + 28.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // 1. Sync & Backups Hero Card (out-of-the-box ready, no API key nag)
-            item(key = "sync_hero_card", contentType = "sync") {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .opaqueGlassNotchedCard(
-                                topLeftRadius = 26.dp,
-                                bottomRadius = 26.dp,
-                                notchWidth = 114.dp,
-                                notchHeight = 44.dp,
-                            )
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(end = 110.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = "Cloudflare D1",
-                                fontFamily = KenjiSerif,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = KenjiColors.Primary,
-                            )
-                            val statusText = when {
-                                state.terminalFailureCount > 0 -> "${state.terminalFailureCount} failed · ${state.pendingSyncCount} pending"
-                                state.pendingSyncCount > 0 -> "${state.pendingSyncCount} pending in outbox"
-                                else -> "Synced & ready"
-                            }
-                            Text(
-                                text = statusText,
-                                style = KenjiTabular.copy(
-                                    fontSize = 12.sp,
-                                    color = if (state.terminalFailureCount > 0) KenjiColors.Terracotta else KenjiColors.Sage,
-                                ),
-                            )
-                        }
-
-                        // Export & Update Actions
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(KenjiColors.SurfaceElevated)
-                                    .border(0.75.dp, KenjiColors.HairlineTop, RoundedCornerShape(18.dp))
-                                    .liquidPress(enabled = !state.isExporting, onClick = onExportJsonl),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        Lucide.Share2,
-                                        contentDescription = null,
-                                        tint = KenjiColors.Primary,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = if (state.isExporting) "Exporting..." else "Export JSONL",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            color = KenjiColors.Primary,
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                    )
-                                }
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(KenjiColors.SurfaceElevated)
-                                    .border(0.75.dp, KenjiColors.HairlineTop, RoundedCornerShape(18.dp))
-                                    .liquidPress(onClick = onCheckUpdates),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(
-                                        Lucide.Download,
-                                        contentDescription = null,
-                                        tint = KenjiColors.Primary,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = "Check Update",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            color = KenjiColors.Primary,
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-
-                        if (onExportSummaryReport != null) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(42.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(KenjiColors.SurfaceInset)
-                                    .border(0.75.dp, KenjiColors.HairlineSubtle, RoundedCornerShape(18.dp))
-                                    .liquidPress(enabled = !state.isExporting, onClick = onExportSummaryReport),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "Export Summary Report",
-                                    style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Secondary),
-                                )
-                            }
-                        }
-
-                        state.syncMessage?.let { msg ->
-                            Text(
-                                text = msg,
-                                style = KenjiTabular.copy(fontSize = 12.sp, color = KenjiColors.Secondary),
-                            )
-                        }
-
-                        when (val upd = state.updateState) {
-                            is AppUpdateUiState.Checking -> Text(
-                                text = "Checking Nvc-k/kenji releases...",
-                                style = KenjiTabular.copy(fontSize = 12.sp, color = KenjiColors.Secondary),
-                            )
-                            is AppUpdateUiState.UpToDate -> Text(
-                                text = "App is up to date (v${BuildConfig.VERSION_NAME}).",
-                                style = KenjiTabular.copy(fontSize = 12.sp, color = KenjiColors.Sage),
-                            )
-                            is AppUpdateUiState.Available -> Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(46.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(KenjiColors.Primary)
-                                    .liquidPress(onClick = { onDownloadInstallUpdate(upd.metadata) }),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "Download v${upd.metadata.versionName}",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        color = KenjiColors.OnPrimary,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                )
-                            }
-                            is AppUpdateUiState.Downloading -> Text(
-                                text = "Downloading APK...",
-                                style = KenjiTabular.copy(fontSize = 12.sp, color = KenjiColors.Secondary),
-                            )
-                            is AppUpdateUiState.ReadyToInstall -> Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(46.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(KenjiColors.Primary)
-                                    .liquidPress(onClick = { onOpenIntent(upd.intent) }),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "Install Update APK",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        color = KenjiColors.OnPrimary,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                )
-                            }
-                            is AppUpdateUiState.NeedsPermission -> Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(46.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(KenjiColors.TerracottaSurface)
-                                    .border(0.75.dp, KenjiColors.TerracottaRim, RoundedCornerShape(18.dp))
-                                    .liquidPress(onClick = { onOpenIntent(upd.intent) }),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "Allow Unknown App Installs",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        color = KenjiColors.Terracotta,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                )
-                            }
-                            is AppUpdateUiState.Error -> Text(
-                                text = "Updater: ${upd.message}",
-                                style = KenjiTabular.copy(fontSize = 12.sp, color = KenjiColors.Terracotta),
-                            )
-                            AppUpdateUiState.Idle -> Unit
-                        }
-
-                        // Collapsible Advanced Sync Overrides
+            // 1. Sync & Backups
+            item(key = "sync_group", contentType = "sync") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel("SYNC & BACKUPS")
+                    KenjiInsetGroup(cornerRadius = 22.dp) {
+                        // Top Sync Row
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { showAdvancedSync = !showAdvancedSync }
-                                .padding(vertical = 4.dp),
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "Cloud Sync",
+                                    style = MaterialTheme.typography.titleMedium.copy(color = KenjiColors.Primary),
+                                )
+                                val statusText = when {
+                                    state.syncToken.isBlank() -> "No token"
+                                    state.terminalFailureCount > 0 -> "${state.terminalFailureCount} failed · ${state.pendingSyncCount} pending"
+                                    state.pendingSyncCount > 0 -> "${state.pendingSyncCount} pending"
+                                    else -> "Synced"
+                                }
+                                Text(
+                                    text = state.syncMessage ?: statusText,
+                                    style = KenjiTabular.copy(
+                                        fontSize = 12.sp,
+                                        color = if (state.syncToken.isBlank() || state.terminalFailureCount > 0) {
+                                            KenjiColors.Terracotta
+                                        } else {
+                                            KenjiColors.Secondary
+                                        },
+                                    ),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Box(
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(KenjiColors.Primary)
+                                    .liquidPress(enabled = !state.isSyncing, onClick = onSyncNow)
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        Lucide.RefreshCw,
+                                        contentDescription = null,
+                                        tint = KenjiColors.OnPrimary,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = if (state.isSyncing) "Syncing" else "Sync",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            color = KenjiColors.OnPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+
+                        KenjiHairlineDivider()
+                        SettingsActionRow(
+                            title = "Export JSONL",
+                            trailing = if (state.isExporting) "Exporting..." else null,
+                            enabled = !state.isExporting,
+                            onClick = onExportJsonl,
+                        )
+
+                        if (onExportSummaryReport != null) {
+                            KenjiHairlineDivider()
+                            SettingsActionRow(
+                                title = "Summary Report",
+                                enabled = !state.isExporting,
+                                onClick = onExportSummaryReport,
+                            )
+                        }
+
+                        KenjiHairlineDivider()
+                        val updateTrailing = when (val upd = state.updateState) {
+                            is AppUpdateUiState.Checking -> "Checking..."
+                            is AppUpdateUiState.UpToDate -> "Up to date"
+                            is AppUpdateUiState.Available -> "v${upd.metadata.versionName}"
+                            is AppUpdateUiState.Downloading -> "Downloading..."
+                            is AppUpdateUiState.ReadyToInstall -> "Install"
+                            is AppUpdateUiState.NeedsPermission -> "Allow"
+                            is AppUpdateUiState.Error -> "Failed"
+                            AppUpdateUiState.Idle -> null
+                        }
+                        SettingsActionRow(
+                            title = "Check for Updates",
+                            trailing = updateTrailing,
+                            trailingColor = when (state.updateState) {
+                                is AppUpdateUiState.Available, is AppUpdateUiState.ReadyToInstall -> KenjiColors.Primary
+                                is AppUpdateUiState.Error, is AppUpdateUiState.NeedsPermission -> KenjiColors.Terracotta
+                                else -> KenjiColors.Muted
+                            },
+                            onClick = {
+                                when (val upd = state.updateState) {
+                                    is AppUpdateUiState.Available -> onDownloadInstallUpdate(upd.metadata)
+                                    is AppUpdateUiState.ReadyToInstall -> onOpenIntent(upd.intent)
+                                    is AppUpdateUiState.NeedsPermission -> onOpenIntent(upd.intent)
+                                    else -> onCheckUpdates()
+                                }
+                            },
+                        )
+
+                        if (state.updateState is AppUpdateUiState.Error) {
+                            Text(
+                                text = (state.updateState as AppUpdateUiState.Error).message,
+                                style = KenjiTabular.copy(fontSize = 12.sp, color = KenjiColors.Terracotta),
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                            )
+                        }
+
+                        KenjiHairlineDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .clickable { showConnection = !showConnection }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Advanced Sync Overrides",
-                                style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Muted),
+                                text = "Connection",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = KenjiColors.Primary,
+                                    fontWeight = FontWeight.Medium,
+                                ),
                             )
-                            Icon(
-                                imageVector = if (showAdvancedSync) Lucide.ChevronUp else Lucide.ChevronDown,
-                                contentDescription = null,
-                                tint = KenjiColors.Muted,
-                                modifier = Modifier.size(16.dp),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val hasToken = state.syncToken.isNotBlank()
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (hasToken) KenjiColors.Sage else KenjiColors.Terracotta),
+                                )
+                                Text(
+                                    text = if (hasToken) "Connected" else "Missing token",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = if (hasToken) KenjiColors.Secondary else KenjiColors.Terracotta,
+                                    ),
+                                )
+                                Icon(
+                                    imageVector = if (showConnection) Lucide.ChevronUp else Lucide.ChevronDown,
+                                    contentDescription = null,
+                                    tint = KenjiColors.Muted,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
 
-                        AnimatedVisibility(visible = showAdvancedSync) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AnimatedVisibility(
+                            visible = showConnection,
+                            enter = expandVertically(spring(dampingRatio = 0.88f, stiffness = 224f)) + fadeIn(),
+                            exit = shrinkVertically() + fadeOut(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
                                 KenjiTonalField(
                                     value = apiUrlInput,
                                     onValueChange = { apiUrlInput = it },
-                                    label = "Worker Base URL",
+                                    label = "Worker URL",
                                     isMono = true,
                                 )
                                 KenjiTonalField(
                                     value = tokenInput,
                                     onValueChange = { tokenInput = it },
-                                    label = "Bearer Token",
+                                    label = "API Token",
                                     isMono = true,
                                 )
-                                Box(
+                                KenjiCapsuleButton(
+                                    text = "Save Connection",
+                                    onClick = { onSaveSyncConfig(apiUrlInput, tokenInput) },
+                                    isPrimary = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Study Plan
+            item(key = "study_plan_group", contentType = "study_config") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel("STUDY PLAN")
+                    KenjiInsetGroup(cornerRadius = 22.dp) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Schedule Tier",
+                                    style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Secondary),
+                                )
+                                KenjiSegmentedControl(
+                                    options = ScheduleTier.entries,
+                                    selected = state.activeTier,
+                                    label = { formatTierLabel(it) },
+                                    onSelect = onSwitchTier,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Language Phase",
+                                    style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Secondary),
+                                )
+                                KenjiSegmentedControl(
+                                    options = LanguagePhase.entries,
+                                    selected = state.languagePhase,
+                                    label = { formatLanguagePhaseLabel(it) },
+                                    onSelect = onSwitchLanguagePhase,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "CBSE Phase",
+                                    style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Secondary),
+                                )
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(44.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(KenjiColors.SurfaceInset)
-                                        .border(0.75.dp, KenjiColors.HairlineSubtle, RoundedCornerShape(18.dp))
-                                        .liquidPress(onClick = { onSaveSyncConfig(apiUrlInput, tokenInput) }),
-                                    contentAlignment = Alignment.Center,
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Text(
-                                        text = "Save Overrides",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            color = KenjiColors.Primary,
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                    )
+                                    StudyPhase.entries.forEach { phase ->
+                                        val selected = state.studyPhase == phase
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(if (selected) KenjiColors.Primary else KenjiColors.SurfaceInset)
+                                                .clickable { onSwitchStudyPhase(phase) }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        ) {
+                                            Text(
+                                                text = formatStudyPhaseLabel(phase),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    color = if (selected) KenjiColors.OnPrimary else KenjiColors.Secondary,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                ),
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-
-                    // Top-right notched Sync Now CTA
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .width(106.dp)
-                            .height(38.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(KenjiColors.Primary)
-                            .liquidPress(enabled = !state.isSyncing, onClick = onSyncNow),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                Lucide.RefreshCw,
-                                contentDescription = null,
-                                tint = KenjiColors.OnPrimary,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = if (state.isSyncing) "Syncing" else "Sync",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = KenjiColors.OnPrimary,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 2. Study Configuration (with clean human-readable labels)
-            item(key = "study_config_card", contentType = "study_config") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .opaqueGlassAsymmetricCard(
-                            topStart = 22.dp,
-                            topEnd = 10.dp,
-                            bottomEnd = 22.dp,
-                            bottomStart = 22.dp,
-                        )
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = "STUDY CONFIGURATION",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = KenjiColors.Muted,
-                            letterSpacing = 0.6.sp,
-                        ),
-                    )
-
-                    KenjiSegmentedControl(
-                        options = ScheduleTier.entries,
-                        selected = state.activeTier,
-                        label = { formatTierLabel(it) },
-                        onSelect = onSwitchTier,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    Text(
-                        text = "CBSE Study Phase",
-                        style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Secondary),
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        StudyPhase.entries.forEach { phase ->
-                            val selected = state.studyPhase == phase
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) KenjiColors.Primary else KenjiColors.SurfaceInset)
-                                    .border(
-                                        0.75.dp,
-                                        if (selected) KenjiColors.Primary else KenjiColors.HairlineSubtle,
-                                        RoundedCornerShape(14.dp),
-                                    )
-                                    .clickable { onSwitchStudyPhase(phase) }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                            ) {
-                                Text(
-                                    text = formatStudyPhaseLabel(phase),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        color = if (selected) KenjiColors.OnPrimary else KenjiColors.Secondary,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = "Language Phase",
-                        style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Secondary),
-                    )
-                    KenjiSegmentedControl(
-                        options = LanguagePhase.entries,
-                        selected = state.languagePhase,
-                        label = { formatLanguagePhaseLabel(it) },
-                        onSelect = onSwitchLanguagePhase,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
             }
 
             // 3. Device & AnkiDroid Health
-            item(key = "device_health_card", contentType = "health") {
-                KenjiInsetGroup(cornerRadius = 22.dp) {
-                    HealthRow(
-                        title = "AnkiDroid ContentProvider",
-                        status = when {
-                            !health.ankiDroidInstalled -> "Not Installed"
-                            health.ankiDroidPermissionGranted -> "Connected"
-                            else -> "Permission Needed"
-                        },
-                        isIssue = health.ankiDroidInstalled && !health.ankiDroidPermissionGranted,
-                        onClick = {
-                            if (health.ankiDroidInstalled && !health.ankiDroidPermissionGranted) {
-                                onRequestAnkiPermission()
-                            } else {
-                                onRefreshHealth()
-                            }
-                        },
-                    )
-                    KenjiHairlineDivider()
-                    HealthRow(
-                        title = "Notifications (Android 13+)",
-                        status = if (health.postNotificationsGranted) "Allowed" else "Tap to Enable",
-                        isIssue = !health.postNotificationsGranted,
-                        onClick = { onOpenIntent(notificationSettingsIntent()) },
-                    )
-                    KenjiHairlineDivider()
-                    HealthRow(
-                        title = "Exact Alarms (CBSE Red Alerts)",
-                        status = if (health.exactAlarmsAllowed) "Allowed" else "Tap to Allow",
-                        isIssue = !health.exactAlarmsAllowed,
-                        onClick = { onOpenIntent(exactAlarmSettingsIntent()) },
-                    )
-                    KenjiHairlineDivider()
-                    HealthRow(
-                        title = "ColorOS Battery Optimization",
-                        status = if (health.ignoringBatteryOptimizations) "Unrestricted" else "Tap to Unrestrict",
-                        isIssue = !health.ignoringBatteryOptimizations,
-                        onClick = { onOpenIntent(batteryOptimizationIntent()) },
-                    )
+            item(key = "device_health_group", contentType = "health") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel("DEVICE & ANKI")
+                    KenjiInsetGroup(cornerRadius = 22.dp) {
+                        HealthRow(
+                            title = "AnkiDroid",
+                            status = when {
+                                !health.ankiDroidInstalled -> "Not Installed"
+                                health.ankiDroidPermissionGranted -> "Connected"
+                                else -> "Permission Needed"
+                            },
+                            isIssue = health.ankiDroidInstalled && !health.ankiDroidPermissionGranted,
+                            onClick = {
+                                if (health.ankiDroidInstalled && !health.ankiDroidPermissionGranted) {
+                                    onRequestAnkiPermission()
+                                } else {
+                                    onRefreshHealth()
+                                }
+                            },
+                        )
+                        KenjiHairlineDivider()
+                        HealthRow(
+                            title = "Notifications",
+                            status = if (health.postNotificationsGranted) "Allowed" else "Off",
+                            isIssue = !health.postNotificationsGranted,
+                            onClick = { onOpenIntent(notificationSettingsIntent()) },
+                        )
+                        KenjiHairlineDivider()
+                        HealthRow(
+                            title = "Exact Alarms",
+                            status = if (health.exactAlarmsAllowed) "Allowed" else "Off",
+                            isIssue = !health.exactAlarmsAllowed,
+                            onClick = { onOpenIntent(exactAlarmSettingsIntent()) },
+                        )
+                        KenjiHairlineDivider()
+                        HealthRow(
+                            title = "Battery Optimization",
+                            status = if (health.ignoringBatteryOptimizations) "Unrestricted" else "Restricted",
+                            isIssue = !health.ignoringBatteryOptimizations,
+                            onClick = { onOpenIntent(batteryOptimizationIntent()) },
+                        )
+                    }
                 }
             }
 
             // 4. Local Data Reset
             item(key = "data_reset", contentType = "card") {
                 var confirmClear by remember { mutableStateOf(false) }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .opaqueGlassCard(cornerRadius = 22.dp)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "LOCAL DATA",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = KenjiColors.Muted,
-                            letterSpacing = 0.6.sp,
-                        ),
-                    )
-                    if (!confirmClear) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(KenjiColors.TerracottaSurface)
-                                .border(0.75.dp, KenjiColors.TerracottaRim, RoundedCornerShape(18.dp))
-                                .liquidPress(onClick = { confirmClear = true }),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "Clear All Logged Data",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = KenjiColors.Terracotta,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = "Delete all logged sessions, Anki snapshots, and daily state on this device?",
-                            style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box(
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel("DATA")
+                    KenjiInsetGroup(cornerRadius = 22.dp) {
+                        if (!confirmClear) {
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(KenjiColors.SurfaceInset)
-                                    .border(0.75.dp, KenjiColors.HairlineSubtle, RoundedCornerShape(18.dp))
-                                    .liquidPress(onClick = { confirmClear = false }),
-                                contentAlignment = Alignment.Center,
+                                    .fillMaxWidth()
+                                    .heightIn(min = 50.dp)
+                                    .clickable { confirmClear = true }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "Cancel",
-                                    style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Primary),
+                                    text = "Clear Local Logs",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        color = KenjiColors.Terracotta,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                )
+                                Icon(
+                                    imageVector = Lucide.Trash2,
+                                    contentDescription = null,
+                                    tint = KenjiColors.Terracotta,
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(KenjiColors.TerracottaSurface)
-                                    .border(0.75.dp, KenjiColors.TerracottaRim, RoundedCornerShape(18.dp))
-                                    .liquidPress(
-                                        onClick = {
-                                            confirmClear = false
-                                            onClearLoggedData()
-                                        },
-                                    ),
-                                contentAlignment = Alignment.Center,
+                        } else {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Text(
-                                    text = "Confirm Clear",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        color = KenjiColors.Terracotta,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
+                                    text = "Remove all logged sessions, Anki snapshots, and daily state on this device?",
+                                    style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
                                 )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(44.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(KenjiColors.SurfaceInset)
+                                            .liquidPress(onClick = { confirmClear = false }),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "Cancel",
+                                            style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Primary),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(44.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(KenjiColors.TerracottaSurface)
+                                            .border(0.75.dp, KenjiColors.TerracottaRim, RoundedCornerShape(16.dp))
+                                            .liquidPress(
+                                                onClick = {
+                                                    confirmClear = false
+                                                    onClearLoggedData()
+                                                },
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "Clear",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                color = KenjiColors.Terracotta,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -712,18 +617,14 @@ fun SettingsScreen(
                                 letterSpacing = 0.6.sp,
                             ),
                         )
-                        Box(
+                        Text(
+                            text = "Clear",
+                            style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Secondary),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(KenjiColors.SurfaceInset)
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable(onClick = onClearConflicts)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = "Clear",
-                                style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Secondary),
-                            )
-                        }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
                     }
                 }
 
@@ -743,6 +644,63 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(
+            color = KenjiColors.Muted,
+            letterSpacing = 0.6.sp,
+        ),
+        modifier = Modifier.padding(start = 4.dp),
+    )
+}
+
+@Composable
+private fun SettingsActionRow(
+    title: String,
+    trailing: String? = null,
+    trailingColor: Color = KenjiColors.Muted,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                color = KenjiColors.Primary,
+                fontWeight = FontWeight.Medium,
+            ),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (trailing != null) {
+                Text(
+                    text = trailing,
+                    style = KenjiTabular.copy(fontSize = 12.sp, color = trailingColor),
+                    maxLines = 1,
+                )
+            }
+            Icon(
+                imageVector = Lucide.ChevronRight,
+                contentDescription = null,
+                tint = KenjiColors.Muted,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun HealthRow(
     title: String,
     status: String,
@@ -752,20 +710,24 @@ private fun HealthRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 50.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = if (isIssue) KenjiColors.Terracotta else KenjiColors.Primary,
-                    fontWeight = FontWeight.Medium,
-                ),
-            )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                color = if (isIssue) KenjiColors.Terracotta else KenjiColors.Primary,
+                fontWeight = FontWeight.Medium,
+            ),
+            modifier = Modifier.weight(1f),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Text(
                 text = status,
                 style = KenjiTabular.copy(
@@ -773,13 +735,13 @@ private fun HealthRow(
                     color = if (isIssue) KenjiColors.Terracotta else KenjiColors.Secondary,
                 ),
             )
+            Icon(
+                imageVector = if (isIssue) Lucide.CircleAlert else Lucide.Check,
+                contentDescription = null,
+                tint = if (isIssue) KenjiColors.Terracotta else KenjiColors.Sage,
+                modifier = Modifier.size(16.dp),
+            )
         }
-        Icon(
-            imageVector = if (isIssue) Lucide.CircleAlert else Lucide.Check,
-            contentDescription = null,
-            tint = if (isIssue) KenjiColors.Terracotta else KenjiColors.Sage,
-            modifier = Modifier.size(18.dp),
-        )
     }
 }
 
@@ -911,24 +873,24 @@ private fun SettingsSegmentedBadgeRing(
 }
 
 private fun formatTierLabel(tier: ScheduleTier): String = when (tier) {
-    ScheduleTier.TIER_2_PRE_JOB -> "Tier 2 · Pre-Job"
-    ScheduleTier.TIER_1_JOB_CBSE -> "Tier 1 · Job + CBSE"
+    ScheduleTier.TIER_2_PRE_JOB -> "Tier 2 · Open"
+    ScheduleTier.TIER_1_JOB_CBSE -> "Tier 1 · Job"
 }
 
 private fun formatStudyPhaseLabel(phase: StudyPhase): String = when (phase) {
-    StudyPhase.BASE_MATH_A -> "Base · Math A"
-    StudyPhase.BASE_MATH_B -> "Base · Math B"
+    StudyPhase.BASE_MATH_A -> "Math A"
+    StudyPhase.BASE_MATH_B -> "Math B"
     StudyPhase.BRANCH_A_JULY_SPRINT -> "July Sprint"
     StudyPhase.CBSE_PASSED_5_OF_6 -> "Passed 5/6"
-    StudyPhase.BRANCH_B_2028_FLOOR -> "2028 · Floor"
-    StudyPhase.BRANCH_B_SEP_OCT -> "2028 · Sep–Oct"
-    StudyPhase.BRANCH_B_NOV_DEC -> "2028 · Nov–Dec"
-    StudyPhase.BRANCH_B_JAN_2028 -> "2028 · Jan"
-    StudyPhase.BRANCH_B_EXAMS_FEB_MAR_2028 -> "2028 · Exams"
+    StudyPhase.BRANCH_B_2028_FLOOR -> "2028 Floor"
+    StudyPhase.BRANCH_B_SEP_OCT -> "Sep–Oct"
+    StudyPhase.BRANCH_B_NOV_DEC -> "Nov–Dec"
+    StudyPhase.BRANCH_B_JAN_2028 -> "Jan 2028"
+    StudyPhase.BRANCH_B_EXAMS_FEB_MAR_2028 -> "Exams"
 }
 
 private fun formatLanguagePhaseLabel(phase: LanguagePhase): String = when (phase) {
-    LanguagePhase.KO_P1 -> "KO Phase 1"
-    LanguagePhase.KO_P2 -> "KO Phase 2"
-    LanguagePhase.JP_P3 -> "JP Phase 3"
+    LanguagePhase.KO_P1 -> "KO P1"
+    LanguagePhase.KO_P2 -> "KO P2"
+    LanguagePhase.JP_P3 -> "JP P3"
 }
