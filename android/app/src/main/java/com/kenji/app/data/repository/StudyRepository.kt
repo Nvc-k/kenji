@@ -6,6 +6,7 @@ import com.kenji.app.data.local.entity.CbseChapterEntity
 import com.kenji.app.data.local.entity.CbseSubjectEntity
 import com.kenji.app.data.local.entity.ChapterStudyProgressEntity
 import com.kenji.app.data.local.entity.MockExamEntity
+import com.kenji.domain.engine.StudyCurriculumDefaults
 import com.kenji.domain.model.ChapterPhaseGroup
 import com.kenji.domain.model.ChapterStatus
 import com.kenji.domain.model.IstClock
@@ -57,6 +58,14 @@ class StudyRepository(
                 updatedAtMs = nowMs,
             )
             db.chapterStudyProgressDao().upsert(updated)
+
+            val chapter = db.cbseChapterDao().getById(chapterId)
+            if (chapter != null && chapter.status != ChapterStatus.DELETED_2028.name) {
+                val topics = StudyCurriculumDefaults.topicsForChapter(chapter.id, chapter.title)
+                val completedCount = topics.count { it in currentSet }
+                val derivedStatus = deriveStatusForTopics(completedCount, topics.size)
+                persistChapterStatus(chapter, derivedStatus, nowMs)
+            }
         }
     }
 
@@ -85,29 +94,58 @@ class StudyRepository(
         db.withTransaction {
             val existing = db.cbseChapterDao().getById(chapterId) ?: return@withTransaction
             val nowMs = clock.nowEpochMs()
-            val updated = existing.copy(status = status.name, updatedAtMs = nowMs)
-            db.cbseChapterDao().upsert(updated)
-            outboxEnqueuer.enqueue(
-                entityType = "cbse_chapter",
-                entityId = updated.id,
-                mutation = SyncMutationInput.CbseChapterMutation(
-                    clientMutationId = UUID.randomUUID().toString(),
-                    op = SyncOp.UPSERT,
-                    baseUpdatedAtMs = existing.updatedAtMs,
-                    payload = CbseChapterPayload(
-                        id = updated.id,
-                        subjectId = updated.subjectId,
-                        phaseGroup = ChapterPhaseGroup.valueOf(updated.phaseGroup),
-                        attackOrder = updated.attackOrder,
-                        title = updated.title,
-                        unitWeight = updated.unitWeight,
-                        status = status,
-                        updatedAtMs = nowMs
-                    )
-                ),
-                createdAtMs = nowMs
-            )
+            val targetStatus = if (
+                existing.status == ChapterStatus.DELETED_2028.name &&
+                status != ChapterStatus.DELETED_2028
+            ) {
+                val progress = db.chapterStudyProgressDao().getById(chapterId)
+                val completedSet = progress?.completedTopicsJson
+                    ?.let { raw -> runCatching { Json.decodeFromString<List<String>>(raw) }.getOrNull() }
+                    ?.toSet()
+                    ?: emptySet()
+                val topics = StudyCurriculumDefaults.topicsForChapter(existing.id, existing.title)
+                deriveStatusForTopics(topics.count { it in completedSet }, topics.size)
+            } else {
+                status
+            }
+            persistChapterStatus(existing, targetStatus, nowMs)
         }
+    }
+
+    private fun deriveStatusForTopics(completedCount: Int, totalCount: Int): ChapterStatus = when {
+        completedCount <= 0 -> ChapterStatus.NOT_STARTED
+        totalCount > 0 && completedCount >= totalCount -> ChapterStatus.PRACTICED
+        else -> ChapterStatus.IN_PROGRESS
+    }
+
+    private suspend fun persistChapterStatus(
+        existing: CbseChapterEntity,
+        status: ChapterStatus,
+        nowMs: Long,
+    ) {
+        if (existing.status == status.name) return
+        val updated = existing.copy(status = status.name, updatedAtMs = nowMs)
+        db.cbseChapterDao().upsert(updated)
+        outboxEnqueuer.enqueue(
+            entityType = "cbse_chapter",
+            entityId = updated.id,
+            mutation = SyncMutationInput.CbseChapterMutation(
+                clientMutationId = UUID.randomUUID().toString(),
+                op = SyncOp.UPSERT,
+                baseUpdatedAtMs = existing.updatedAtMs,
+                payload = CbseChapterPayload(
+                    id = updated.id,
+                    subjectId = updated.subjectId,
+                    phaseGroup = ChapterPhaseGroup.valueOf(updated.phaseGroup),
+                    attackOrder = updated.attackOrder,
+                    title = updated.title,
+                    unitWeight = updated.unitWeight,
+                    status = status,
+                    updatedAtMs = nowMs
+                )
+            ),
+            createdAtMs = nowMs
+        )
     }
 
     suspend fun addChapter(
