@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,10 +60,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -78,7 +75,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Check
-import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide
@@ -91,6 +87,7 @@ import com.kenji.app.data.local.entity.MockExamEntity
 import com.kenji.app.ui.KenjiCapsuleButton
 import com.kenji.app.ui.KenjiColors
 import com.kenji.app.ui.KenjiFormatters
+import com.kenji.app.ui.KenjiHairlineDivider
 import com.kenji.app.ui.KenjiMotion
 import com.kenji.app.ui.KenjiSegmentedControl
 import com.kenji.app.ui.KenjiSerif
@@ -99,11 +96,10 @@ import com.kenji.app.ui.KenjiTabular
 import com.kenji.app.ui.KenjiTabularCounter
 import com.kenji.app.ui.KenjiTonalField
 import com.kenji.app.ui.KenjiTypographyMono
-import com.kenji.app.ui.LiquidButton
-import com.kenji.app.ui.LiquidButtonStyle
 import com.kenji.app.ui.LiquidChip
 import com.kenji.app.ui.ScheduleEarButtonShape
 import com.kenji.app.ui.liquidPress
+import com.kenji.app.ui.opaqueGlassAsymmetricCard
 import com.kenji.app.ui.opaqueGlassCard
 import com.kenji.app.ui.opaqueGlassNotchedCard
 import com.kenji.app.ui.viewmodel.ChapterProgressUi
@@ -117,9 +113,7 @@ import com.kenji.domain.model.LanguagePhase
 import com.kenji.domain.model.ScheduleTier
 import com.kenji.domain.model.SessionKind
 import java.util.Locale
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 @Composable
 fun StudyScreen(
@@ -142,6 +136,7 @@ fun StudyScreen(
     var selectedChapterId by remember { mutableStateOf<String?>(null) }
     var showAddChapterSheet by remember { mutableStateOf(false) }
     var showLogMockSheet by remember { mutableStateOf(false) }
+    var showLogAnkiSheet by remember { mutableStateOf(false) }
     var showPhaseGraduateSheet by remember { mutableStateOf<LanguagePhase?>(null) }
 
     val selectedSubject = remember(state.subjects, state.selectedSubjectId) {
@@ -181,27 +176,37 @@ fun StudyScreen(
         }
     }
 
+    val koB1Progress = remember(state.langConfig?.totalKoBaseSec) {
+        ((state.langConfig?.totalKoBaseSec ?: 0L).toFloat() / (600f * 3600f)).coerceIn(0f, 1f)
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = contentPadding.calculateTopPadding() + 4.dp,
+                top = contentPadding.calculateTopPadding() + 8.dp,
                 bottom = contentPadding.calculateBottomPadding() + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "study_header", contentType = "header") {
+                val badgeProgress = if (state.selectedSegment == StudySegment.CBSE) {
+                    state.overallMasteryProgress
+                } else {
+                    koB1Progress
+                }
+                val badgeLabel = if (state.selectedSegment == StudySegment.CBSE) "ALL" else "600H"
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     StudySegmentedBadgeRing(
-                        progress = state.overallMasteryProgress,
-                        centerValue = "${(state.overallMasteryProgress.coerceIn(0f, 1f) * 100f).roundToInt()}%",
-                        centerLabel = "ALL",
+                        progress = badgeProgress,
+                        centerValue = "${(badgeProgress.coerceIn(0f, 1f) * 100f).roundToInt()}%",
+                        centerLabel = badgeLabel,
                         fillColor = KenjiColors.Sage,
                     )
                     Column(
@@ -226,11 +231,7 @@ fun StudyScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (state.selectedSegment == StudySegment.CBSE) {
-                                "CBSE 2028 · 70%+ target"
-                            } else {
-                                "Language · 600h B1"
-                            },
+                            text = "70% target",
                             fontFamily = KenjiSerif,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Normal,
@@ -307,10 +308,10 @@ fun StudyScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "Attack order",
+                            text = "Syllabus",
                             fontFamily = KenjiSerif,
-                            fontSize = 24.sp,
-                            lineHeight = 28.sp,
+                            fontSize = 22.sp,
+                            lineHeight = 26.sp,
                             color = KenjiColors.Primary,
                         )
                         Text(
@@ -331,7 +332,6 @@ fun StudyScreen(
                                 .fillMaxWidth()
                                 .opaqueGlassCard(cornerRadius = 22.dp)
                                 .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
                                 text = "No chapters added for ${KenjiFormatters.shortSubjectName(state.selectedSubjectId)} yet.",
@@ -343,121 +343,65 @@ fun StudyScreen(
                     if (phaseAChapters.isNotEmpty()) {
                         item(key = "phase_a_header", contentType = "phase_header") {
                             PhaseSubHeader(
-                                text = "PHASE A · NON-CALCULUS · 45 MARKS",
+                                text = "PHASE A · NON-CALCULUS (45M)",
                                 dotColor = KenjiColors.Sage,
                             )
                         }
-                        itemsIndexed(
+                        items(
                             items = phaseAChapters,
-                            key = { _, ch -> ch.id },
-                            contentType = { _, _ -> "attack_chapter" },
-                        ) { idx, chapter ->
-                            AttackOrderChapterCard(
+                            key = { it.id },
+                            contentType = { "cbse_chapter" },
+                        ) { chapter ->
+                            ChapterRowCard(
                                 chapter = chapter,
                                 progress = state.chapterProgressMap[chapter.id],
-                                isFirst = idx == 0,
-                                isLast = idx == phaseAChapters.lastIndex,
                                 onClick = { selectedChapterId = chapter.id },
                             )
                         }
                     }
 
                     if (phaseBChapters.isNotEmpty()) {
-                        item(key = "calculus_header", contentType = "calculus_header") {
-                            val calcCompleted = phaseBChapters.sumOf {
-                                state.chapterProgressMap[it.id]?.completedCount ?: 0
-                            }
-                            val calcTotal = phaseBChapters.sumOf {
-                                state.chapterProgressMap[it.id]?.totalCount ?: 0
-                            }
-                            val calcProgress = if (calcTotal > 0) calcCompleted.toFloat() / calcTotal else 0f
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    StudySegmentedBadgeRing(
-                                        progress = calcProgress,
-                                        centerValue = "$calcCompleted/$calcTotal",
-                                        centerLabel = "topics",
-                                        fillColor = KenjiColors.Terracotta,
-                                    )
-                                    Column(
-                                        modifier = Modifier.width(IntrinsicSize.Max),
-                                        horizontalAlignment = Alignment.End,
-                                    ) {
-                                        Text(
-                                            text = "Calculus",
-                                            fontFamily = KenjiSerif,
-                                            fontSize = 28.sp,
-                                            lineHeight = 32.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = KenjiColors.Primary,
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(1.dp)
-                                                .background(KenjiColors.HairlineTop),
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = "Phase B · 35 marks",
-                                            fontFamily = KenjiSerif,
-                                            fontSize = 13.sp,
-                                            color = KenjiColors.Secondary,
-                                        )
-                                    }
-                                }
-                                PhaseSubHeader(
-                                    text = "THE CLIMB · ${phaseBChapters.size} CHAPTERS",
-                                    dotColor = KenjiColors.Terracotta,
-                                )
-                            }
+                        item(key = "phase_b_header", contentType = "phase_header") {
+                            PhaseSubHeader(
+                                text = "PHASE B · CALCULUS (35M)",
+                                dotColor = KenjiColors.Terracotta,
+                            )
                         }
-
-                        item(key = "calculus_bento_grid", contentType = "calculus_bento") {
-                            CalculusBentoGrid(
-                                chapters = phaseBChapters,
-                                progressMap = state.chapterProgressMap,
-                                onSelectChapter = { selectedChapterId = it.id },
+                        items(
+                            items = phaseBChapters,
+                            key = { it.id },
+                            contentType = { "cbse_chapter" },
+                        ) { chapter ->
+                            ChapterRowCard(
+                                chapter = chapter,
+                                progress = state.chapterProgressMap[chapter.id],
+                                onClick = { selectedChapterId = chapter.id },
                             )
                         }
                     }
 
                     if (standardChapters.isNotEmpty()) {
-                        itemsIndexed(
+                        items(
                             items = standardChapters,
-                            key = { _, ch -> ch.id },
-                            contentType = { _, _ -> "attack_chapter" },
-                        ) { idx, chapter ->
-                            AttackOrderChapterCard(
+                            key = { it.id },
+                            contentType = { "cbse_chapter" },
+                        ) { chapter ->
+                            ChapterRowCard(
                                 chapter = chapter,
                                 progress = state.chapterProgressMap[chapter.id],
-                                isFirst = idx == 0,
-                                isLast = idx == standardChapters.lastIndex,
                                 onClick = { selectedChapterId = chapter.id },
                             )
                         }
                     }
                 } else {
-                    itemsIndexed(
+                    items(
                         items = state.chaptersForSelectedSubject,
-                        key = { _, ch -> ch.id },
-                        contentType = { _, _ -> "attack_chapter" },
-                    ) { idx, chapter ->
-                        AttackOrderChapterCard(
+                        key = { it.id },
+                        contentType = { "cbse_chapter" },
+                    ) { chapter ->
+                        ChapterRowCard(
                             chapter = chapter,
                             progress = state.chapterProgressMap[chapter.id],
-                            isFirst = idx == 0,
-                            isLast = idx == state.chaptersForSelectedSubject.lastIndex,
                             onClick = { selectedChapterId = chapter.id },
                         )
                     }
@@ -467,46 +411,50 @@ fun StudyScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 8.dp),
+                            .padding(top = 6.dp, start = 4.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
                             text = "3-hour timed mocks",
                             fontFamily = KenjiSerif,
-                            fontSize = 24.sp,
-                            lineHeight = 28.sp,
+                            fontSize = 22.sp,
+                            lineHeight = 26.sp,
                             color = KenjiColors.Primary,
                         )
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(KenjiColors.Primary)
-                                .liquidPress { showLogMockSheet = true }
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = Lucide.Plus,
-                                contentDescription = null,
-                                tint = KenjiColors.OnPrimary,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = "Log Mock",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = KenjiColors.OnPrimary,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                            )
-                        }
+                        Text(
+                            text = "${state.mocks.size} logged",
+                            style = KenjiTabularCounter.copy(
+                                fontSize = 13.sp,
+                                color = KenjiColors.Secondary,
+                            ),
+                        )
                     }
                 }
 
                 if (state.mocks.isEmpty()) {
                     item(key = "empty_mocks", contentType = "empty_mocks") {
-                        EmptyMocksDashedCard(onClick = { showLogMockSheet = true })
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .opaqueGlassCard(cornerRadius = 22.dp)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            StudySegmentedBadgeRing(
+                                progress = 0f,
+                                centerValue = "3h",
+                                centerLabel = "",
+                                fillColor = KenjiColors.Secondary,
+                                size = 48.dp,
+                                useSerifValue = true,
+                            )
+                            Text(
+                                text = "No 3-hour mocks logged yet.",
+                                style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
+                            )
+                        }
                     }
                 } else {
                     items(
@@ -528,12 +476,23 @@ fun StudyScreen(
                     )
                 }
 
-                item(key = "lang_anki_guardrail", contentType = "lang_guardrail") {
-                    LanguageGuardrailCard(state = state)
+                item(key = "lang_bento_row", contentType = "lang_bento") {
+                    LanguageAnkiBentoRow(
+                        state = state,
+                        onOpenLogAnki = { showLogAnkiSheet = true },
+                    )
                 }
 
-                item(key = "lang_tier_blueprint", contentType = "lang_tier") {
-                    TierScheduleBlueprintCard(tier = state.activeTier)
+                item(key = "lang_rules_card", contentType = "lang_rules") {
+                    LanguagePhaseRulesCard(state = state)
+                }
+
+                item(key = "lang_daily_blueprint", contentType = "lang_blueprint") {
+                    LanguageDailyBlueprintCard(tier = state.activeTier)
+                }
+
+                item(key = "lang_tools_picks", contentType = "lang_picks") {
+                    LanguageToolsAndPicksCard()
                 }
             }
         }
@@ -560,7 +519,6 @@ fun StudyScreen(
                     onQuickSolve = { onLogChapterSession(ch.subjectId, ch.id, SessionKind.SOLVE, 30) },
                     onUpdateStatus = { status -> onUpdateChapterStatus(ch.id, status) },
                     onSelectChapter = { target -> selectedChapterId = target.id },
-                    onDismiss = { selectedChapterId = null },
                 )
             }
         }
@@ -595,10 +553,31 @@ fun StudyScreen(
         }
 
         KenjiSheetOverlay(
+            visible = showLogAnkiSheet,
+            onDismiss = { showLogAnkiSheet = false },
+        ) {
+            LogAnkiSheetContent(
+                activePhase = state.langConfig?.activePhase
+                    ?.let { runCatching { LanguagePhase.valueOf(it) }.getOrNull() }
+                    ?: LanguagePhase.KO_P1,
+                onSave = { deck, mins, newCards, reviews ->
+                    onLogManualAnki(deck, mins, newCards, reviews)
+                    showLogAnkiSheet = false
+                },
+                onDismiss = { showLogAnkiSheet = false },
+            )
+        }
+
+        KenjiSheetOverlay(
             visible = showPhaseGraduateSheet != null,
             onDismiss = { showPhaseGraduateSheet = null },
         ) {
             showPhaseGraduateSheet?.let { nextPhase ->
+                val phaseLabel = when (nextPhase) {
+                    LanguagePhase.KO_P1 -> "Korean · Phase 1"
+                    LanguagePhase.KO_P2 -> "Korean · Phase 2"
+                    LanguagePhase.JP_P3 -> "Japanese · Phase 3"
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -606,14 +585,14 @@ fun StudyScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "Graduate to ${nextPhase.name}?",
+                        text = "Graduate to $phaseLabel?",
                         fontFamily = KenjiSerif,
                         fontSize = 26.sp,
                         lineHeight = 30.sp,
                         color = KenjiColors.Primary,
                     )
                     Text(
-                        text = "Language phases advance forward only (KO_P1 -> KO_P2 -> JP_P3). Cumulative hours remain preserved.",
+                        text = "Language phases advance forward only (Korean Phase 1 → Korean Phase 2 → Japanese Phase 3). Cumulative hours remain preserved.",
                         style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
                     )
                     Row(
@@ -733,8 +712,8 @@ private fun StudyMasteryRing(
     centerTitle: String,
     centerSubtitle: String,
     modifier: Modifier = Modifier,
-    size: Dp = 92.dp,
-    titleFontSize: TextUnit = 18.sp,
+    size: Dp = 96.dp,
+    titleFontSize: TextUnit = 20.sp,
 ) {
     val animProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
@@ -836,21 +815,6 @@ private fun SelectedSubjectHeroCard(
         animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
         label = "subject_mastery_pct",
     )
-    val animTargetStart by animateFloatAsState(
-        targetValue = (subject.targetTheoryMin.toFloat() / subject.theoryMax.coerceAtLeast(1)).coerceIn(0f, 1f),
-        animationSpec = KenjiMotion.SmoothSpring,
-        label = "theory_gauge_start",
-    )
-    val animTargetEnd by animateFloatAsState(
-        targetValue = (subject.targetTheoryMax.toFloat() / subject.theoryMax.coerceAtLeast(1)).coerceIn(0f, 1f),
-        animationSpec = KenjiMotion.SmoothSpring,
-        label = "theory_gauge_end",
-    )
-    val animMastery by animateFloatAsState(
-        targetValue = masteryProgress.coerceIn(0f, 1f),
-        animationSpec = KenjiMotion.SmoothSpring,
-        label = "theory_gauge_mastery",
-    )
 
     Box(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -864,8 +828,8 @@ private fun SelectedSubjectHeroCard(
                     shoulderRadius = 18.dp,
                     filletRadius = 20.dp,
                 )
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier
@@ -882,7 +846,7 @@ private fun SelectedSubjectHeroCard(
                 Text(
                     text = "CBSE · CODE ${subject.id}",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = KenjiColors.Sage,
+                        color = KenjiColors.Secondary,
                         letterSpacing = 0.9.sp,
                     ),
                     maxLines = 1,
@@ -903,15 +867,12 @@ private fun SelectedSubjectHeroCard(
                 },
                 label = "subject_hero_content",
             ) { _ ->
-                Column(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = KenjiFormatters.shortSubjectName(subject.id),
                             fontFamily = KenjiSerif,
@@ -923,123 +884,16 @@ private fun SelectedSubjectHeroCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            modifier = Modifier.padding(top = 6.dp),
-                        ) {
-                            Text(
-                                text = "$animatedPercent%",
-                                style = KenjiTabular.copy(
-                                    fontSize = 20.sp,
-                                    lineHeight = 22.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = KenjiColors.Primary,
-                                ),
-                            )
-                            Text(
-                                text = "mastery",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    color = KenjiColors.Muted,
-                                    letterSpacing = 0.sp,
-                                ),
-                            )
-                        }
-                    }
-
-                    // Semi-circular segmented theory gauge arc (matching Mockup 2)
-                    val trackColor = KenjiColors.SurfaceElevated
-                    val targetZoneColor = KenjiColors.Sage
-                    val masteryColor = KenjiColors.Sage.copy(alpha = 0.45f)
-                    val tickColor = KenjiColors.HairlineTop
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(148.dp)
-                            .drawWithCache {
-                                val strokeW = 14.dp.toPx()
-                                val diameter = (size.width * 0.64f).coerceAtMost(216.dp.toPx())
-                                val arcLeft = (size.width - diameter) / 2f
-                                val arcTop = 10.dp.toPx()
-                                val arcSize = Size(diameter, diameter)
-                                val arcTopLeft = Offset(arcLeft, arcTop)
-                                val trackStroke = Stroke(width = strokeW, cap = StrokeCap.Butt)
-                                val tickStroke = 1.6.dp.toPx()
-                                val cx = size.width / 2f
-                                val cy = arcTop + diameter / 2f
-                                val innerR = diameter / 2f - strokeW / 2f - 6.dp.toPx()
-                                val tickInnerR = innerR - 6.dp.toPx()
-
-                                val tickStarts = FloatArray(7)
-                                val tickStartY = FloatArray(7)
-                                val tickEnds = FloatArray(7)
-                                val tickEndY = FloatArray(7)
-                                for (i in 0..6) {
-                                    val deg = 180f + i * 30f
-                                    val rad = Math.toRadians(deg.toDouble())
-                                    val c = cos(rad).toFloat()
-                                    val s = sin(rad).toFloat()
-                                    tickStarts[i] = cx + tickInnerR * c
-                                    tickStartY[i] = cy + tickInnerR * s
-                                    tickEnds[i] = cx + innerR * c
-                                    tickEndY[i] = cy + innerR * s
-                                }
-
-                                onDrawBehind {
-                                    drawArc(
-                                        color = trackColor,
-                                        startAngle = 180f,
-                                        sweepAngle = 180f,
-                                        useCenter = false,
-                                        topLeft = arcTopLeft,
-                                        size = arcSize,
-                                        style = trackStroke,
-                                    )
-                                    if (animMastery > 0.01f) {
-                                        drawArc(
-                                            color = masteryColor,
-                                            startAngle = 180f,
-                                            sweepAngle = 180f * animMastery,
-                                            useCenter = false,
-                                            topLeft = arcTopLeft,
-                                            size = arcSize,
-                                            style = trackStroke,
-                                        )
-                                    }
-                                    val targetStartDeg = 180f + 180f * animTargetStart
-                                    val targetSweepDeg = (180f * (animTargetEnd - animTargetStart)).coerceAtLeast(10f)
-                                    drawArc(
-                                        color = targetZoneColor,
-                                        startAngle = targetStartDeg,
-                                        sweepAngle = targetSweepDeg,
-                                        useCenter = false,
-                                        topLeft = arcTopLeft,
-                                        size = arcSize,
-                                        style = trackStroke,
-                                    )
-                                    for (i in 0..6) {
-                                        drawLine(
-                                            color = tickColor,
-                                            start = Offset(tickStarts[i], tickStartY[i]),
-                                            end = Offset(tickEnds[i], tickEndY[i]),
-                                            strokeWidth = tickStroke,
-                                            cap = StrokeCap.Round,
-                                        )
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.BottomCenter,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(bottom = 4.dp),
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
                                 text = "${subject.targetTheoryMin}–${subject.targetTheoryMax}",
                                 style = KenjiTabular.copy(
                                     fontSize = 36.sp,
-                                    lineHeight = 38.sp,
+                                    lineHeight = 40.sp,
                                     letterSpacing = (-1).sp,
                                     fontWeight = FontWeight.Bold,
                                     color = KenjiColors.Primary,
@@ -1047,28 +901,45 @@ private fun SelectedSubjectHeroCard(
                                 maxLines = 1,
                             )
                             Text(
-                                text = "/ ${subject.theoryMax} theory",
-                                style = KenjiTabularCounter.copy(
-                                    fontSize = 13.sp,
-                                    color = KenjiColors.Secondary,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                            )
-                            val detailLine = if (latestMock != null) {
-                                "Prac ${subject.practicalBanked}/${subject.practicalMax} · Mock ${latestMock.score.toInt()}/${latestMock.maxScore.toInt()}"
-                            } else {
-                                "Prac ${subject.practicalBanked}/${subject.practicalMax} · Base ${subject.baselineMay2026}"
-                            }
-                            Text(
-                                text = detailLine,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 12.sp,
+                                text = "/ ${subject.theoryMax}",
+                                style = KenjiTabular.copy(
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = KenjiColors.Secondary,
                                 ),
+                                modifier = Modifier.padding(bottom = 5.dp),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val detailLine = if (latestMock != null) {
+                            "Prac ${subject.practicalBanked}/${subject.practicalMax} · Mock ${latestMock.score.toInt()}/${latestMock.maxScore.toInt()}"
+                        } else {
+                            "Prac ${subject.practicalBanked}/${subject.practicalMax} · Base ${subject.baselineMay2026}"
+                        }
+                        Text(
+                            text = detailLine,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 13.sp,
+                                color = KenjiColors.Secondary,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier.padding(start = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        StudyMasteryRing(
+                            progress = masteryProgress,
+                            centerTitle = "$animatedPercent%",
+                            centerSubtitle = "mastery",
+                            size = 96.dp,
+                            titleFontSize = 20.sp,
+                        )
                     }
                 }
             }
@@ -1142,7 +1013,7 @@ private fun SelectedSubjectHeroCard(
                         modifier = Modifier.size(15.dp),
                     )
                     Text(
-                        text = if (verified) "Carry Verified" else "Verify Carry",
+                        text = if (verified) "Verified" else "Verify Carry",
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = verifyFg,
                             fontWeight = FontWeight.SemiBold,
@@ -1157,12 +1028,13 @@ private fun SelectedSubjectHeroCard(
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .size(width = 131.dp, height = 49.dp)
+                .padding(top = 2.dp, end = 2.dp)
+                .size(width = 129.dp, height = 47.dp)
                 .clip(scheduleButtonShape)
                 .background(scheduleButtonBrush)
-                .border(0.75.dp, KenjiColors.HairlineTop, scheduleButtonShape)
+                .border(1.dp, KenjiColors.HairlineTop, scheduleButtonShape)
                 .liquidPress(onClick = onLogMock)
-                .padding(start = 10.dp, bottom = 10.dp),
+                .padding(start = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
@@ -1173,7 +1045,7 @@ private fun SelectedSubjectHeroCard(
                 modifier = Modifier.size(14.dp),
             )
             Text(
-                text = "Log Mock",
+                text = "Mock",
                 style = MaterialTheme.typography.labelMedium.copy(
                     color = KenjiColors.Primary,
                     fontWeight = FontWeight.Medium,
@@ -1230,7 +1102,7 @@ private fun SubjectStripCard(
             Text(
                 text = KenjiFormatters.shortSubjectName(subject.id),
                 fontFamily = KenjiSerif,
-                fontSize = 20.sp,
+                fontSize = 19.sp,
                 lineHeight = 22.sp,
                 color = KenjiColors.Primary,
                 maxLines = 1,
@@ -1279,7 +1151,7 @@ private fun PhaseSubHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 4.dp),
+            .padding(top = 2.dp, start = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1301,11 +1173,9 @@ private fun PhaseSubHeader(
 }
 
 @Composable
-private fun AttackOrderChapterCard(
+private fun ChapterRowCard(
     chapter: CbseChapterEntity,
     progress: ChapterProgressUi?,
-    isFirst: Boolean,
-    isLast: Boolean,
     onClick: () -> Unit,
 ) {
     val isDeleted = chapter.status == ChapterStatus.DELETED_2028.name
@@ -1313,453 +1183,107 @@ private fun AttackOrderChapterCard(
     val completedTopics = progress?.completedCount ?: 0
     val totalTopics = progress?.totalCount ?: 0
     val revCount = progress?.revisionCount ?: 0
-    val cardShape = remember { RoundedCornerShape(28.dp) }
-    val dotColor = KenjiColors.Sage.copy(alpha = 0.45f)
 
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val lineX = 14.dp.toPx() + 20.dp.toPx()
-                val strokeW = 2.dp.toPx()
-                val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 6.dp.toPx()), 0f)
-                onDrawBehind {
-                    val topY = if (isFirst) size.height / 2f else 0f
-                    val botY = if (isLast) size.height / 2f else size.height
-                    if (botY > topY) {
-                        drawLine(
-                            color = dotColor,
-                            start = Offset(lineX, topY),
-                            end = Offset(lineX, botY),
-                            strokeWidth = strokeW,
-                            cap = StrokeCap.Round,
-                            pathEffect = dash,
-                        )
-                    }
-                }
-            },
+            .heightIn(min = 64.dp)
+            .opaqueGlassCard(cornerRadius = 22.dp)
+            .liquidPress(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 68.dp)
-                .clip(cardShape)
-                .background(KenjiColors.SurfaceCard)
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(
+                    when {
+                        isPracticed -> KenjiColors.Sage
+                        isDeleted -> KenjiColors.TerracottaSurface
+                        else -> KenjiColors.SurfaceElevated
+                    },
+                )
                 .border(
                     1.dp,
-                    if (isPracticed) KenjiColors.SageRim else KenjiColors.HairlineSubtle,
-                    cardShape,
-                )
-                .liquidPress(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                    when {
+                        isPracticed -> KenjiColors.Sage
+                        isDeleted -> KenjiColors.TerracottaRim
+                        else -> KenjiColors.HairlineTop
+                    },
+                    CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "${chapter.attackOrder}",
+                style = KenjiTabularCounter.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = when {
+                        isPracticed -> KenjiColors.OnPrimary
+                        isDeleted -> KenjiColors.Terracotta
+                        else -> KenjiColors.Primary
+                    },
+                ),
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = chapter.title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    color = if (isDeleted) KenjiColors.Muted else KenjiColors.Primary,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${chapter.unitWeight}m unit · $completedTopics/$totalTopics topics",
+                style = KenjiTabularCounter.copy(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = KenjiColors.Secondary,
+                ),
+                maxLines = 1,
+            )
+        }
+
+        Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            isFirst || isPracticed -> KenjiColors.Sage
-                            isDeleted -> KenjiColors.TerracottaSurface
-                            else -> KenjiColors.SurfaceElevated
-                        },
-                    )
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (revCount > 0) KenjiColors.SageSurface else KenjiColors.SurfaceInset)
                     .border(
                         1.dp,
-                        when {
-                            isFirst || isPracticed -> KenjiColors.Sage
-                            isDeleted -> KenjiColors.TerracottaRim
-                            else -> KenjiColors.HairlineTop
-                        },
-                        CircleShape,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "${chapter.attackOrder}",
-                    style = KenjiTabularCounter.copy(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = when {
-                            isFirst || isPracticed -> KenjiColors.OnPrimary
-                            isDeleted -> KenjiColors.Terracotta
-                            else -> KenjiColors.Primary
-                        },
-                    ),
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = chapter.title,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        color = if (isDeleted) KenjiColors.Muted else KenjiColors.Primary,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${chapter.unitWeight}m unit · $completedTopics/$totalTopics topics",
-                    style = KenjiTabularCounter.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = KenjiColors.Secondary,
-                    ),
-                    maxLines = 1,
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        if (revCount > 0) KenjiColors.SageRim else KenjiColors.HairlineSubtle,
+                        RoundedCornerShape(10.dp),
+                    )
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = "Rev $revCount",
                     style = KenjiTabularCounter.copy(
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         color = if (revCount > 0) KenjiColors.Sage else KenjiColors.Secondary,
                     ),
                 )
-                Icon(
-                    imageVector = Lucide.ChevronDown,
-                    contentDescription = "Open chapter",
-                    tint = KenjiColors.Muted,
-                    modifier = Modifier.size(14.dp),
-                )
             }
-        }
-    }
-}
-
-@Composable
-private fun CalculusBentoGrid(
-    chapters: List<CbseChapterEntity>,
-    progressMap: Map<String, ChapterProgressUi>,
-    onSelectChapter: (CbseChapterEntity) -> Unit,
-) {
-    val gridChapters = chapters.take(4)
-    val fullWidthChapters = chapters.drop(4)
-
-    val shapeTopLeft = remember {
-        RoundedCornerShape(topStart = 28.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 28.dp)
-    }
-    val shapeTopRight = remember {
-        RoundedCornerShape(topStart = 14.dp, topEnd = 28.dp, bottomStart = 28.dp, bottomEnd = 14.dp)
-    }
-    val shapeBottomLeft = remember {
-        RoundedCornerShape(topStart = 14.dp, topEnd = 28.dp, bottomStart = 28.dp, bottomEnd = 14.dp)
-    }
-    val shapeBottomRight = remember {
-        RoundedCornerShape(topStart = 28.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 28.dp)
-    }
-    val fullPillShape = remember { RoundedCornerShape(32.dp) }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        for (rowIdx in 0 until ((gridChapters.size + 1) / 2)) {
-            val left = gridChapters.getOrNull(rowIdx * 2)
-            val right = gridChapters.getOrNull(rowIdx * 2 + 1)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (left != null) {
-                    val shape = if (rowIdx == 0) shapeTopLeft else shapeBottomLeft
-                    CalculusBentoTile(
-                        chapter = left,
-                        progress = progressMap[left.id],
-                        graphicIndex = rowIdx * 2,
-                        shape = shape,
-                        onClick = { onSelectChapter(left) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
-                }
-                if (right != null) {
-                    val shape = if (rowIdx == 0) shapeTopRight else shapeBottomRight
-                    CalculusBentoTile(
-                        chapter = right,
-                        progress = progressMap[right.id],
-                        graphicIndex = rowIdx * 2 + 1,
-                        shape = shape,
-                        onClick = { onSelectChapter(right) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
-                } else {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
-        }
-
-        fullWidthChapters.forEach { ch ->
-            val prog = progressMap[ch.id]
-            val revCount = prog?.revisionCount ?: 0
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(fullPillShape)
-                    .background(KenjiColors.SageSurface)
-                    .border(1.dp, KenjiColors.SageRim, fullPillShape)
-                    .liquidPress { onSelectChapter(ch) }
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Text(
-                    text = "dy/dx",
-                    fontFamily = KenjiSerif,
-                    fontSize = 22.sp,
-                    color = KenjiColors.Sage,
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = ch.title,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            color = KenjiColors.Primary,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    TopicCompletionDots(progress = prog)
-                }
-                Text(
-                    text = "${ch.attackOrder} · R$revCount",
-                    style = KenjiTabularCounter.copy(
-                        fontSize = 12.sp,
-                        color = KenjiColors.Secondary,
-                    ),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CalculusBentoTile(
-    chapter: CbseChapterEntity,
-    progress: ChapterProgressUi?,
-    graphicIndex: Int,
-    shape: RoundedCornerShape,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val revCount = progress?.revisionCount ?: 0
-    Column(
-        modifier = modifier
-            .heightIn(min = 136.dp)
-            .clip(shape)
-            .background(KenjiColors.SurfaceCard)
-            .border(1.dp, KenjiColors.HairlineSubtle, shape)
-            .liquidPress(onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
-        ) {
-            when (graphicIndex) {
-                0 -> Text(
-                    text = "d/dx",
-                    fontFamily = KenjiSerif,
-                    fontSize = 22.sp,
-                    color = KenjiColors.Sage,
-                )
-                1 -> TangentCurveGraphic(modifier = Modifier.size(width = 40.dp, height = 26.dp))
-                2 -> Text(
-                    text = "∫",
-                    fontFamily = KenjiSerif,
-                    fontSize = 26.sp,
-                    lineHeight = 26.sp,
-                    color = KenjiColors.Sage,
-                )
-                else -> AreaUnderCurveGraphic(modifier = Modifier.size(width = 40.dp, height = 26.dp))
-            }
-            Text(
-                text = "${chapter.attackOrder} · R$revCount",
-                style = KenjiTabularCounter.copy(
-                    fontSize = 12.sp,
-                    color = KenjiColors.Secondary,
-                ),
+            Icon(
+                imageVector = Lucide.ChevronRight,
+                contentDescription = "Open chapter",
+                tint = KenjiColors.Muted,
+                modifier = Modifier.size(16.dp),
             )
         }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = chapter.title,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = KenjiColors.Primary,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            TopicCompletionDots(progress = progress)
-        }
-    }
-}
-
-@Composable
-private fun TangentCurveGraphic(modifier: Modifier = Modifier) {
-    val curveColor = KenjiColors.Sage
-    val tangentColor = KenjiColors.Terracotta
-    Box(
-        modifier = modifier.drawWithCache {
-            val w = size.width
-            val h = size.height
-            val curvePath = Path().apply {
-                moveTo(0f, h * 0.88f)
-                cubicTo(w * 0.35f, h * 0.82f, w * 0.55f, h * 0.16f, w, h * 0.14f)
-            }
-            val curveStroke = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            val tangentStroke = 2.dp.toPx()
-            onDrawBehind {
-                drawPath(path = curvePath, color = curveColor, style = curveStroke)
-                drawLine(
-                    color = tangentColor,
-                    start = Offset(w * 0.18f, h * 0.92f),
-                    end = Offset(w * 0.86f, h * 0.08f),
-                    strokeWidth = tangentStroke,
-                    cap = StrokeCap.Round,
-                )
-            }
-        },
-    )
-}
-
-@Composable
-private fun AreaUnderCurveGraphic(modifier: Modifier = Modifier) {
-    val strokeColor = KenjiColors.Sage
-    val fillColor = KenjiColors.Sage.copy(alpha = 0.25f)
-    Box(
-        modifier = modifier.drawWithCache {
-            val w = size.width
-            val h = size.height
-            val areaPath = Path().apply {
-                moveTo(0f, h * 0.88f)
-                lineTo(0f, h * 0.45f)
-                cubicTo(w * 0.35f, h * 0.12f, w * 0.65f, h * 0.62f, w, h * 0.22f)
-                lineTo(w, h * 0.88f)
-                close()
-            }
-            val topPath = Path().apply {
-                moveTo(0f, h * 0.45f)
-                cubicTo(w * 0.35f, h * 0.12f, w * 0.65f, h * 0.62f, w, h * 0.22f)
-            }
-            val stroke = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            onDrawBehind {
-                drawPath(path = areaPath, color = fillColor)
-                drawPath(path = topPath, color = strokeColor, style = stroke)
-                drawLine(
-                    color = strokeColor.copy(alpha = 0.6f),
-                    start = Offset(0f, h * 0.88f),
-                    end = Offset(w, h * 0.88f),
-                    strokeWidth = 1.4.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
-        },
-    )
-}
-
-@Composable
-private fun TopicCompletionDots(
-    progress: ChapterProgressUi?,
-) {
-    val topics = progress?.topics.orEmpty()
-    val dotCount = topics.size.coerceIn(1, 8)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (i in 0 until dotCount) {
-            val done = topics.getOrNull(i)?.isCompleted == true
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .then(
-                        if (done) {
-                            Modifier.background(KenjiColors.Sage)
-                        } else {
-                            Modifier.border(1.dp, KenjiColors.HairlineTop, CircleShape)
-                        },
-                    ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun EmptyMocksDashedCard(
-    onClick: () -> Unit,
-) {
-    val shape = remember {
-        RoundedCornerShape(topStart = 24.dp, topEnd = 40.dp, bottomEnd = 24.dp, bottomStart = 24.dp)
-    }
-    val dashColor = KenjiColors.HairlineTop
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .drawWithCache {
-                val r = 24.dp.toPx()
-                val rTopEnd = 40.dp.toPx()
-                val stroke = Stroke(
-                    width = 1.2.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx()), 0f),
-                )
-                val outlinePath = Path().apply {
-                    moveTo(r, 0f)
-                    lineTo(size.width - rTopEnd, 0f)
-                    quadraticTo(size.width, 0f, size.width, rTopEnd)
-                    lineTo(size.width, size.height - r)
-                    quadraticTo(size.width, size.height, size.width - r, size.height)
-                    lineTo(r, size.height)
-                    quadraticTo(0f, size.height, 0f, size.height - r)
-                    lineTo(0f, r)
-                    quadraticTo(0f, 0f, r, 0f)
-                    close()
-                }
-                onDrawBehind {
-                    drawPath(path = outlinePath, color = dashColor, style = stroke)
-                }
-            }
-            .liquidPress(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        StudySegmentedBadgeRing(
-            progress = 0.25f,
-            centerValue = "3h",
-            centerLabel = "",
-            fillColor = KenjiColors.Secondary,
-            size = 52.dp,
-            useSerifValue = true,
-        )
-        Text(
-            text = "No 3-hour mocks logged yet.",
-            style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
-        )
     }
 }
 
@@ -1771,7 +1295,7 @@ private fun MockExamRowCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .opaqueGlassCard(cornerRadius = 18.dp)
+            .opaqueGlassCard(cornerRadius = 22.dp)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1824,6 +1348,446 @@ private fun MockExamRowCard(
     }
 }
 
+@Composable
+private fun LanguagePhaseHeroCard(
+    state: StudyUiState,
+    onRequestGraduate: (LanguagePhase) -> Unit,
+) {
+    val activePhase = state.langConfig?.activePhase
+        ?.let { runCatching { LanguagePhase.valueOf(it) }.getOrNull() }
+        ?: LanguagePhase.KO_P1
+    val koSec = state.langConfig?.totalKoBaseSec ?: 0L
+    val jpSec = state.langConfig?.totalJpBaseSec ?: 0L
+    val koHours = KenjiFormatters.formatHoursDecimal(koSec)
+    val jpHours = KenjiFormatters.formatHoursDecimal(jpSec)
+    val b1Progress = (koSec.toFloat() / (600f * 3600f)).coerceIn(0f, 1f)
+    val b1Pct = (b1Progress * 100f).roundToInt()
+
+    val nextPhase = when (activePhase) {
+        LanguagePhase.KO_P1 -> LanguagePhase.KO_P2
+        LanguagePhase.KO_P2 -> LanguagePhase.JP_P3
+        LanguagePhase.JP_P3 -> null
+    }
+
+    val earShape = remember {
+        ScheduleEarButtonShape(
+            earWidth = 10.dp,
+            earHeight = 10.dp,
+            topRightRadius = 28.dp,
+            bottomLeftRadius = 13.dp,
+            earTipRadius = 2.dp,
+        )
+    }
+    val earBrush = remember {
+        Brush.verticalGradient(listOf(KenjiColors.SurfaceCardTop, KenjiColors.SurfaceCard))
+    }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (nextPhase != null) {
+                        Modifier.opaqueGlassNotchedCard(
+                            topLeftRadius = 28.dp,
+                            bottomRadius = 28.dp,
+                            notchWidth = 128.dp,
+                            notchHeight = 46.dp,
+                            shoulderRadius = 18.dp,
+                            filletRadius = 20.dp,
+                        )
+                    } else {
+                        Modifier.opaqueGlassCard(cornerRadius = 28.dp)
+                    },
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (nextPhase != null) Modifier.padding(end = 134.dp, top = 2.dp) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(KenjiColors.Sage, CircleShape),
+                )
+                Text(
+                    text = when (activePhase) {
+                        LanguagePhase.KO_P1 -> "PHASE 1 · JAN–MAY 2027"
+                        LanguagePhase.KO_P2 -> "PHASE 2 · JUN–NOV 2027"
+                        LanguagePhase.JP_P3 -> "PHASE 3 · 2028+"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = KenjiColors.Secondary,
+                        letterSpacing = 0.9.sp,
+                    ),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = when (activePhase) {
+                            LanguagePhase.KO_P1 -> "Korean · Input Only"
+                            LanguagePhase.KO_P2 -> "Korean · Immersion + Output"
+                            LanguagePhase.JP_P3 -> "Japanese · N4 Sprint"
+                        },
+                        fontFamily = KenjiSerif,
+                        fontSize = 26.sp,
+                        lineHeight = 30.sp,
+                        color = KenjiColors.Primary,
+                    )
+                    Text(
+                        text = "KO $koHours / 600h · JP $jpHours",
+                        style = KenjiTabularCounter.copy(
+                            fontSize = 14.sp,
+                            color = KenjiColors.Primary,
+                        ),
+                    )
+                    Text(
+                        text = "A2 ~350h (May–Jun 2027) · B1 600h (Sep–Nov 2027) · JP N4 (Apr–Jul 2028)",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = KenjiColors.Secondary,
+                            letterSpacing = 0.sp,
+                        ),
+                    )
+                }
+                Box(modifier = Modifier.padding(start = 12.dp)) {
+                    StudyMasteryRing(
+                        progress = b1Progress,
+                        centerTitle = "$b1Pct%",
+                        centerSubtitle = "600h B1",
+                        size = 90.dp,
+                        titleFontSize = 18.sp,
+                    )
+                }
+            }
+        }
+
+        if (nextPhase != null) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 2.dp, end = 2.dp)
+                    .size(width = 129.dp, height = 47.dp)
+                    .clip(earShape)
+                    .background(earBrush)
+                    .border(1.dp, KenjiColors.HairlineTop, earShape)
+                    .liquidPress { onRequestGraduate(nextPhase) }
+                    .padding(start = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = "Graduate",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = KenjiColors.Sage,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguageAnkiBentoRow(
+    state: StudyUiState,
+    onOpenLogAnki: () -> Unit,
+) {
+    val brake = state.langConfig?.brakeState ?: AnkiBrakeState.NORMAL_CARDS.name
+    val comeback = state.langConfig?.comebackRemainingDays ?: 0
+    val isBrake = brake == AnkiBrakeState.NEW_CARDS_LOCKED.name || comeback > 0
+
+    val todayReviews = state.todayAnkiSnapshots.sumOf { it.reviewCount }
+    val todayAnkiMin = state.todayAnkiSnapshots.sumOf { it.durationSec } / 60
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .opaqueGlassAsymmetricCard(
+                    topStart = 14.dp,
+                    topEnd = 28.dp,
+                    bottomEnd = 14.dp,
+                    bottomStart = 24.dp,
+                )
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "ANKI GUARDRAIL",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = KenjiColors.Muted,
+                    letterSpacing = 0.8.sp,
+                ),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (isBrake) "Brake Active" else "New Cards Active",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isBrake) KenjiColors.Terracotta else KenjiColors.Sage,
+                ),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = if (comeback > 0) {
+                    "22m cap · Comeback ${comeback}d"
+                } else {
+                    "22m daily cap · 15 new/day · FSRS 0.85"
+                },
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = KenjiColors.Secondary,
+                    letterSpacing = 0.sp,
+                ),
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .opaqueGlassAsymmetricCard(
+                    topStart = 28.dp,
+                    topEnd = 14.dp,
+                    bottomEnd = 24.dp,
+                    bottomStart = 14.dp,
+                )
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "TODAY'S ANKI",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = KenjiColors.Muted,
+                    letterSpacing = 0.8.sp,
+                ),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "$todayReviews rev · ${todayAnkiMin}m",
+                style = KenjiTabular.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = KenjiColors.Primary,
+                ),
+                maxLines = 1,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(KenjiColors.Sage)
+                    .liquidPress(onClick = onOpenLogAnki),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            ) {
+                Icon(
+                    imageVector = Lucide.Plus,
+                    contentDescription = null,
+                    tint = KenjiColors.OnPrimary,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = "Log Anki",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = KenjiColors.OnPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguagePhaseRulesCard(state: StudyUiState) {
+    val activePhase = state.langConfig?.activePhase
+        ?.let { runCatching { LanguagePhase.valueOf(it) }.getOrNull() }
+        ?: LanguagePhase.KO_P1
+
+    val (title, rules) = when (activePhase) {
+        LanguagePhase.KO_P1 -> "Phase 1 · Input Rules" to listOf(
+            "Finish Korean::어휘::500 Words deck (15 new/day), then 5–10 mined cards/day",
+            "Hangul + sound changes + audio-first reading (listen once, then Yomitan)",
+            "No speaking sentences yet — only 5m/day sound & letter shadowing",
+        )
+        LanguagePhase.KO_P2 -> "Phase 2 · Output Rules" to listOf(
+            "2-minute self-talks + casual -요 texting (checked with Gemini/ChatGPT)",
+            "1×/week live voice chat in Months 8–10 + heavy weekend speaking",
+            "Keep listening ~50% + speaking/texting ~32% · No white-noise audio",
+        )
+        LanguagePhase.JP_P3 -> "Phase 3 · Japanese + KO Maintenance" to listOf(
+            "85–90% time on Japanese: Kaishi 1.5k + Tae Kim + Tadoku",
+            "Drop Korean Anki; maintain KO with 30m/wk talking + 45–60m/wk audio/read",
+            "Stop JP handwriting at ~150–300 everyday kanji",
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .opaqueGlassCard(cornerRadius = 22.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = title.uppercase(Locale.ENGLISH),
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = KenjiColors.Muted,
+                letterSpacing = 0.8.sp,
+            ),
+        )
+        rules.forEach { rule ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .size(5.dp)
+                        .background(KenjiColors.Sage, CircleShape),
+                )
+                Text(
+                    text = rule,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = KenjiColors.Primary,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguageDailyBlueprintCard(tier: ScheduleTier) {
+    val isPreJob = tier == ScheduleTier.TIER_2_PRE_JOB
+    val paceLabel = if (isPreJob) "Tier 2 · ~16.5h/wk" else "Tier 1 · ~13.9h/wk"
+    val blocks = listOf(
+        "Morning Anki" to "12m",
+        "Walks Audio" to if (isPreJob) "55m" else "40m",
+        "Lunch Reading" to if (isPreJob) "20m" else "15m",
+        "Evening PC CI" to if (isPreJob) "30m" else "25m",
+        "Pre-Sleep Anki" to "10m",
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .opaqueGlassCard(cornerRadius = 22.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "DAILY BLUEPRINT",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = KenjiColors.Muted,
+                    letterSpacing = 0.8.sp,
+                ),
+            )
+            Text(
+                text = paceLabel,
+                style = KenjiTabularCounter.copy(
+                    fontSize = 12.sp,
+                    color = KenjiColors.Sage,
+                ),
+            )
+        }
+        blocks.forEachIndexed { idx, (name, dur) ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.sp,
+                        color = KenjiColors.Primary,
+                    ),
+                )
+                Text(
+                    text = dur,
+                    style = KenjiTabularCounter.copy(
+                        fontSize = 13.sp,
+                        color = KenjiColors.Secondary,
+                    ),
+                )
+            }
+            if (idx < blocks.lastIndex) {
+                KenjiHairlineDivider()
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguageToolsAndPicksCard() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .opaqueGlassCard(cornerRadius = 22.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "TOOLS & WATCH / READ",
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = KenjiColors.Muted,
+                letterSpacing = 0.8.sp,
+            ),
+        )
+        Text(
+            text = "Tools: AnkiDroid · Yomitan · mpv",
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 13.sp,
+                color = KenjiColors.Primary,
+                fontWeight = FontWeight.Medium,
+            ),
+        )
+        Text(
+            text = "Picks: TTMIK · Teacher Woong · Jaerim · ChoiSusu · Iyagi · Kids Dong-a",
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 13.sp,
+                color = KenjiColors.Secondary,
+            ),
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChapterDetailSheetContent(
@@ -1839,7 +1803,6 @@ private fun ChapterDetailSheetContent(
     onQuickSolve: () -> Unit,
     onUpdateStatus: (ChapterStatus) -> Unit,
     onSelectChapter: (CbseChapterEntity) -> Unit,
-    onDismiss: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     var showStatusRow by remember(chapter.id) { mutableStateOf(false) }
@@ -1876,7 +1839,6 @@ private fun ChapterDetailSheetContent(
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Header: Segmented ring with attackOrder on left + Subject / Phase right-aligned
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1940,7 +1902,6 @@ private fun ChapterDetailSheetContent(
             )
         }
 
-        // Notched Checklist Card (Mockup 1)
         Box(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
@@ -1988,15 +1949,15 @@ private fun ChapterDetailSheetContent(
                             .drawWithCache {
                                 val lineX = 11.dp.toPx()
                                 val strokeW = 1.8.dp.toPx()
-                                val startY = 18.dp.toPx()
-                                val endPad = 14.dp.toPx()
                                 val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 5.dp.toPx()), 0f)
+                                val topPad = 18.dp.toPx()
+                                val botPad = 14.dp.toPx()
                                 onDrawBehind {
                                     if (learnTopics.size > 1) {
                                         drawLine(
                                             color = lineColor,
-                                            start = Offset(lineX, startY),
-                                            end = Offset(lineX, size.height - endPad),
+                                            start = Offset(lineX, topPad),
+                                            end = Offset(lineX, size.height - botPad),
                                             strokeWidth = strokeW,
                                             cap = StrokeCap.Round,
                                             pathEffect = dash,
@@ -2063,10 +2024,10 @@ private fun ChapterDetailSheetContent(
                 }
             }
 
-            // Top-right cutout: Canvas Tally Marks + "Rev N"
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .padding(top = 2.dp, end = 2.dp)
                     .width(160.dp)
                     .height(42.dp)
                     .clip(RoundedCornerShape(21.dp))
@@ -2098,7 +2059,6 @@ private fun ChapterDetailSheetContent(
             }
         }
 
-        // Bottom Action Row: +1 Rev | +30m Solve | Status
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2202,13 +2162,20 @@ private fun ChapterDetailSheetContent(
                         },
                         minHeight = 38.dp,
                     ) {
-                        Text(st.name.replace('_', ' '))
+                        Text(
+                            when (st) {
+                                ChapterStatus.NOT_STARTED -> "Not Started"
+                                ChapterStatus.IN_PROGRESS -> "In Progress"
+                                ChapterStatus.PRACTICED -> "Practiced"
+                                ChapterStatus.LOCKED_ORDER -> "Locked Order"
+                                ChapterStatus.DELETED_2028 -> "Deleted (2028)"
+                            },
+                        )
                     }
                 }
             }
         }
 
-        // Prev / Next Chapter Switcher Row
         if (prevChapter != null || nextChapter != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2328,11 +2295,10 @@ private fun RevisionTallyMarks(
                 val h = size.height
                 val barSpacing = 4.dp.toPx()
                 val groupGap = 6.dp.toPx()
-                val barOffsetX = 2.dp.toPx()
-                val padY = 2.dp.toPx()
-                val slashPadY = 3.dp.toPx()
-                val slashSpanX = 3 * barSpacing + 4.dp.toPx()
-                val groupW = slashSpanX
+                val xPad = 2.dp.toPx()
+                val yPad = 2.dp.toPx()
+                val slashPad = 3.dp.toPx()
+                val groupW = 3 * barSpacing + 4.dp.toPx()
                 onDrawBehind {
                     var remaining = displayCount
                     var groupIdx = 0
@@ -2340,11 +2306,11 @@ private fun RevisionTallyMarks(
                         val x0 = groupIdx * (groupW + groupGap)
                         val barsInGroup = remaining.coerceAtMost(4)
                         for (b in 0 until barsInGroup) {
-                            val x = x0 + b * barSpacing + barOffsetX
+                            val x = x0 + b * barSpacing + xPad
                             drawLine(
                                 color = tallyColor,
-                                start = Offset(x, padY),
-                                end = Offset(x, h - padY),
+                                start = Offset(x, yPad),
+                                end = Offset(x, h - yPad),
                                 strokeWidth = strokeW,
                                 cap = StrokeCap.Round,
                             )
@@ -2352,8 +2318,8 @@ private fun RevisionTallyMarks(
                         if (remaining >= 5) {
                             drawLine(
                                 color = tallyColor,
-                                start = Offset(x0, h - slashPadY),
-                                end = Offset(x0 + slashSpanX, slashPadY),
+                                start = Offset(x0, h - slashPad),
+                                end = Offset(x0 + groupW, slashPad),
                                 strokeWidth = strokeW,
                                 cap = StrokeCap.Round,
                             )
@@ -2535,219 +2501,85 @@ private fun ReviseTopicPill(
 }
 
 @Composable
-private fun LanguagePhaseHeroCard(
-    state: StudyUiState,
-    onRequestGraduate: (LanguagePhase) -> Unit,
+private fun LogAnkiSheetContent(
+    activePhase: LanguagePhase,
+    onSave: (String, Int, Int, Int) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    val activePhase = state.langConfig?.activePhase
-        ?.let { runCatching { LanguagePhase.valueOf(it) }.getOrNull() }
-        ?: LanguagePhase.KO_P1
-    val koSec = state.langConfig?.totalKoBaseSec ?: 0L
-    val jpSec = state.langConfig?.totalJpBaseSec ?: 0L
-    val koHours = KenjiFormatters.formatHoursDecimal(koSec)
-    val jpHours = KenjiFormatters.formatHoursDecimal(jpSec)
-    val b1Progress = (koSec.toFloat() / (600f * 3600f)).coerceIn(0f, 1f)
-    val b1Pct = (b1Progress * 100f).roundToInt()
+    val defaultDeck = if (activePhase == LanguagePhase.JP_P3) "Kaishi 1.5k" else "Korean::어휘::500 Words"
+    var deckName by remember(activePhase) { mutableStateOf(defaultDeck) }
+    var durationMin by remember { mutableStateOf("12") }
+    var newCards by remember { mutableStateOf("15") }
+    var reviews by remember { mutableStateOf("40") }
 
-    val nextPhase = when (activePhase) {
-        LanguagePhase.KO_P1 -> LanguagePhase.KO_P2
-        LanguagePhase.KO_P2 -> LanguagePhase.JP_P3
-        LanguagePhase.JP_P3 -> null
-    }
-
-    val graduateShape = remember {
-        ScheduleEarButtonShape(
-            earWidth = 10.dp,
-            earHeight = 10.dp,
-            topRightRadius = 28.dp,
-            bottomLeftRadius = 13.dp,
-            earTipRadius = 2.dp,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Log Anki",
+            fontFamily = KenjiSerif,
+            fontSize = 24.sp,
+            lineHeight = 28.sp,
+            color = KenjiColors.Primary,
         )
-    }
-    val graduateBrush = remember {
-        Brush.verticalGradient(listOf(KenjiColors.SurfaceCardTop, KenjiColors.SurfaceCard))
-    }
-
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (nextPhase != null) {
-                        Modifier.opaqueGlassNotchedCard(
-                            topLeftRadius = 28.dp,
-                            bottomRadius = 28.dp,
-                            notchWidth = 128.dp,
-                            notchHeight = 46.dp,
-                            shoulderRadius = 18.dp,
-                            filletRadius = 20.dp,
-                        )
-                    } else {
-                        Modifier.opaqueGlassCard(cornerRadius = 28.dp)
-                    },
-                )
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        KenjiTonalField(
+            value = deckName,
+            onValueChange = { deckName = it },
+            label = "Deck",
+            openInPopup = true,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (nextPhase != null) Modifier.padding(end = 134.dp, top = 2.dp) else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .background(KenjiColors.Sage, CircleShape),
-                )
-                Text(
-                    text = "ACTIVE LANGUAGE PHASE",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = KenjiColors.Secondary,
-                        letterSpacing = 0.9.sp,
-                    ),
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = when (activePhase) {
-                            LanguagePhase.KO_P1 -> "KO Phase 1"
-                            LanguagePhase.KO_P2 -> "KO Phase 2"
-                            LanguagePhase.JP_P3 -> "JP Phase 3"
-                        },
-                        fontFamily = KenjiSerif,
-                        fontSize = 28.sp,
-                        lineHeight = 32.sp,
-                        color = KenjiColors.Primary,
-                    )
-                    Text(
-                        text = when (activePhase) {
-                            LanguagePhase.KO_P1 -> "Input Only · No Output"
-                            LanguagePhase.KO_P2 -> "Immersion + Output"
-                            LanguagePhase.JP_P3 -> "Japanese Track"
-                        },
-                        style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
-                    )
-                    Text(
-                        text = "KO $koHours / 600h B1 · JP $jpHours",
-                        style = KenjiTabularCounter.copy(
-                            fontSize = 13.sp,
-                            color = KenjiColors.Primary,
-                        ),
-                    )
-                }
-                Box(modifier = Modifier.padding(start = 12.dp)) {
-                    StudyMasteryRing(
-                        progress = b1Progress,
-                        centerTitle = "$b1Pct%",
-                        centerSubtitle = "of 600h",
-                        size = 92.dp,
-                        titleFontSize = 18.sp,
-                    )
-                }
-            }
+            KenjiTonalField(
+                value = durationMin,
+                onValueChange = { durationMin = it.filter(Char::isDigit) },
+                label = "Minutes",
+                isMono = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
+            KenjiTonalField(
+                value = reviews,
+                onValueChange = { reviews = it.filter(Char::isDigit) },
+                label = "Reviews",
+                isMono = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
+            KenjiTonalField(
+                value = newCards,
+                onValueChange = { newCards = it.filter(Char::isDigit) },
+                label = "New",
+                isMono = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
         }
-
-        if (nextPhase != null) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(width = 131.dp, height = 49.dp)
-                    .clip(graduateShape)
-                    .background(graduateBrush)
-                    .border(0.75.dp, KenjiColors.HairlineTop, graduateShape)
-                    .liquidPress { onRequestGraduate(nextPhase) }
-                    .padding(start = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = "→ ${nextPhase.name}",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        color = KenjiColors.Sage,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    maxLines = 1,
-                )
-            }
+        val mins = durationMin.toIntOrNull() ?: 0
+        val revs = reviews.toIntOrNull() ?: 0
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            KenjiCapsuleButton(
+                text = "Cancel",
+                onClick = onDismiss,
+                isPrimary = false,
+                modifier = Modifier.weight(1f),
+            )
+            KenjiCapsuleButton(
+                text = "Save",
+                onClick = { onSave(deckName.ifBlank { defaultDeck }, mins, newCards.toIntOrNull() ?: 0, revs) },
+                enabled = mins > 0 || revs > 0,
+                modifier = Modifier.weight(1f),
+            )
         }
-    }
-}
-
-@Composable
-private fun LanguageGuardrailCard(state: StudyUiState) {
-    val brake = state.langConfig?.brakeState ?: AnkiBrakeState.NORMAL_CARDS.name
-    val comeback = state.langConfig?.comebackRemainingDays ?: 0
-    val isDanger = brake == AnkiBrakeState.NEW_CARDS_LOCKED.name || comeback > 0
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .opaqueGlassCard(cornerRadius = 22.dp, isDanger = isDanger)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = "ANKI GUARDRAIL",
-            style = MaterialTheme.typography.labelSmall.copy(
-                color = if (isDanger) KenjiColors.Terracotta else KenjiColors.Muted,
-                letterSpacing = 0.8.sp,
-            ),
-        )
-        Text(
-            text = "State: $brake · Comeback: ${comeback}d",
-            style = KenjiTypographyMono.copy(
-                color = if (isDanger) KenjiColors.Terracotta else KenjiColors.Primary,
-            ),
-        )
-        Text(
-            text = "Threshold: >22m locks new cards until a Normal/Crunch day logs <15m.",
-            style = MaterialTheme.typography.bodyMedium.copy(color = KenjiColors.Secondary),
-        )
-    }
-}
-
-@Composable
-private fun TierScheduleBlueprintCard(tier: ScheduleTier) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .opaqueGlassCard(cornerRadius = 22.dp)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = "SCHEDULE TIER BLUEPRINT",
-            style = MaterialTheme.typography.labelSmall.copy(
-                color = KenjiColors.Muted,
-                letterSpacing = 0.8.sp,
-            ),
-        )
-        Text(
-            text = if (tier == ScheduleTier.TIER_2_PRE_JOB) {
-                "Tier 2 (Pre-Job) · ~16.5h/wk Language + 80m/day CBSE"
-            } else {
-                "Tier 1 (Job + CBSE) · ~13.9h/wk Language + 50m/day CBSE"
-            },
-            style = MaterialTheme.typography.bodyMedium.copy(
-                color = KenjiColors.Primary,
-                fontWeight = FontWeight.Medium,
-            ),
-        )
-        Text(
-            text = "Phase 1 Rule: Input only · No speaking sentences.",
-            style = MaterialTheme.typography.labelMedium.copy(color = KenjiColors.Secondary),
-        )
+        Spacer(modifier = Modifier.height(6.dp))
     }
 }
 
@@ -2793,7 +2625,13 @@ private fun AddChapterSheetContent(
                     onClick = { group = pg },
                     minHeight = 40.dp,
                 ) {
-                    Text(pg.name.replace('_', ' '))
+                    Text(
+                        when (pg) {
+                            ChapterPhaseGroup.PHASE_A_NON_CALC -> "Phase A (Non-Calc)"
+                            ChapterPhaseGroup.PHASE_B_CALC -> "Phase B (Calculus)"
+                            ChapterPhaseGroup.STANDARD -> "Standard"
+                        },
+                    )
                 }
             }
         }

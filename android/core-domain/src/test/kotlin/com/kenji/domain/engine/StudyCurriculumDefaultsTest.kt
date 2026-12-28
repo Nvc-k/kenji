@@ -43,10 +43,14 @@ class StudyCurriculumDefaultsTest {
         assertEquals(4, bySubject.getValue(SubjectId("301")).size)
         assertEquals(3, bySubject.getValue(SubjectId("049")).size)
         for (chapter in StudyCurriculumDefaults.cbseChapters) {
-            assertTrue(chapter.topics.isNotEmpty(), "Chapter ${chapter.id} must have topics")
+            assertTrue(chapter.topics.size >= 5, "Chapter ${chapter.id} must have thorough subtopics + PYQs + revisions")
             assertTrue(
-                chapter.topics.any { it.contains("Revision", ignoreCase = true) },
-                "Chapter ${chapter.id} must include revision items"
+                "PYQs & Exemplar" in chapter.topics,
+                "Chapter ${chapter.id} must include PYQs & Exemplar"
+            )
+            assertTrue(
+                "Revision 1" in chapter.topics && "Revision 2" in chapter.topics,
+                "Chapter ${chapter.id} must include Revision 1 and Revision 2"
             )
             assertEquals(chapter.topics, StudyCurriculumDefaults.topicsForChapter(chapter.id, chapter.title))
         }
